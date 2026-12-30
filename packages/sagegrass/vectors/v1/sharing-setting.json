@@ -1,0 +1,117 @@
+{
+  "protocol": "1.0",
+  "about": "With two of four tools outside Sagegrass, calls go at half the pace. When the share drops to one sixth, one pending call fills the reduced limit until ten seconds after its report.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "total": 4,
+      "unseen": 2,
+      "expect": [
+        4,
+        2,
+        false
+      ]
+    },
+    {
+      "at": 101,
+      "client": "b",
+      "do": "sharing",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "total": 4,
+      "unseen": 1,
+      "expect": [
+        4,
+        2,
+        true
+      ]
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 110,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 4.0
+      }
+    },
+    {
+      "at": 120,
+      "client": "b",
+      "do": "sharing",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "total": 4,
+      "unseen": 1,
+      "expect": [
+        4,
+        1,
+        false
+      ]
+    },
+    {"at": 121, "client": "b", "do": "sharing", "scope": {"service": "red", "domain": "red.example"}, "total": 6, "unseen": 5},
+    {"at": 123, "client": "b", "do": "ask", "scope": {"service": "red", "domain": "red.example"}, "attempt": "2", "action": "browse", "expect": {"go": false, "reason": "limit", "wait_seconds": 10.0}},
+    {"at": 124, "client": "a", "do": "report", "attempt": "1", "outcome": "accepted"},
+    {"at": 133, "client": "b", "do": "ask", "scope": {"service": "red", "domain": "red.example"}, "attempt": "2", "action": "browse", "expect": {"go": false, "wait_seconds": 1.0}},
+    {"at": 134, "client": "b", "do": "ask", "scope": {"service": "red", "domain": "red.example"}, "attempt": "2", "action": "browse", "expect": {"go": true}}
+  ]
+}

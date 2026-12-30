@@ -1,0 +1,208 @@
+{
+  "protocol": "1.0",
+  "about": "No more than N calls in any window, counting every session. The service may count a call as late as its report, so the call leaves the window that long after its report. One without a report stays.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 3,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 3,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 103,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 9.5,
+        "ask_again_seconds": 2.0
+      }
+    },
+    {
+      "at": 103.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 112.4,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 112.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 113.6,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 114,
+      "client": "b",
+      "do": "report",
+      "attempt": "5",
+      "outcome": "accepted"
+    },
+    {
+      "at": 124.6,
+      "client": "a",
+      "do": "ask",
+      "attempt": "6",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 125.6,
+      "client": "a",
+      "do": "ask",
+      "attempt": "7",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 126.6,
+      "client": "b",
+      "do": "ask",
+      "attempt": "8",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 10.0
+      }
+    }
+  ]
+}

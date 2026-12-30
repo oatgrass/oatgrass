@@ -2,28 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from typing import Any, Callable, List, Literal, Mapping
 
-import aiohttp
-from aiohttp import ClientConnectionError, ClientResponseError
+from aiohttp import ClientResponseError
 
 from oatgrass import logger
 from oatgrass.config import TrackerConfig
 from oatgrass.search.gazelle_client import GazelleServiceAdapter
 
 ListType = Literal["snatched", "uploaded", "downloaded", "seeding", "leeching", "snatched-unseeded", "uploaded-unseeded"]
-ALL_LIST_TYPES: tuple[ListType, ...] = (
-    "snatched",
-    "uploaded",
-    "downloaded",
-    "seeding",
-    "leeching",
-    "snatched-unseeded",
-    "uploaded-unseeded",
-)
-ALLOWED_LIST_TYPES = set(ALL_LIST_TYPES)
 LIST_TYPE_LABELS: dict[ListType, str] = {
     "snatched": "Snatched",
     "uploaded": "Uploaded",
@@ -33,13 +21,16 @@ LIST_TYPE_LABELS: dict[ListType, str] = {
     "snatched-unseeded": "Snatched (Unseeded)",
     "uploaded-unseeded": "Uploaded (Unseeded)",
 }
+
+
 def format_list_label(list_type: ListType) -> str:
     return LIST_TYPE_LABELS.get(list_type, list_type.replace("-", " ").title())
 
 
 DEFAULT_PAGE_SIZE = 500
+# (server, key) -> account ID. In memory only: a file that names the account would be a privacy risk.
+_user_ids: dict[tuple[str, str], int] = {}
 MAX_MALFORMED_NUMERIC = 2
-MAX_PAGE_RETRIES = 3
 
 
 class MalformedProfileEntryError(ValueError):
@@ -74,7 +65,6 @@ class ProfileRetriever:
         self.tracker = tracker
         self._service_factory = service_factory or GazelleServiceAdapter
         self._service: GazelleServiceAdapter | None = None
-        self._user_id: int | None = None
 
     async def _ensure_service(self) -> GazelleServiceAdapter:
         if self._service is None:
@@ -82,35 +72,29 @@ class ProfileRetriever:
         return self._service
 
     async def _ensure_user_id(self) -> int:
-        if self._user_id is not None:
-            return self._user_id
-        service = await self._ensure_service()
-        profile = await service.get_index()
-        user_info = profile.get("response", {})
-        user_id = user_info.get("id")
-        if not user_id:
-            raise ValueError("Failed to discover user ID from tracker profile response")
-        self._user_id = int(user_id)
-        return self._user_id
+        """The account ID for this tracker key, asked once per session: ``index`` costs a third of an OPS budget window."""
+        account = (self.tracker.url, self.tracker.api_key)
+        if account not in _user_ids:
+            service = await self._ensure_service()
+            profile = await service.get_index()
+            user_id = profile.get("response", {}).get("id")
+            if not user_id:
+                raise ValueError("Failed to discover user ID from tracker profile response")
+            _user_ids[account] = int(user_id)
+        return _user_ids[account]
 
     async def fetch(
         self,
         list_type: ListType,
         limit: int = DEFAULT_PAGE_SIZE,
-        offset: int = 0,
-        max_items: int | None = None,
         task_index: int = 1,
         task_total: int = 1,
     ) -> List[ProfileTorrent]:
         """Return profile entries for the requested list type."""
-        if list_type not in ALLOWED_LIST_TYPES:
+        if list_type not in LIST_TYPE_LABELS:
             raise ValueError(f"Unsupported list type '{list_type}'")
         if limit <= 0:
             raise ValueError("limit must be greater than 0")
-        if max_items is not None and max_items <= 0:
-            raise ValueError("max_items must be greater than 0")
-        if offset < 0:
-            raise ValueError("offset must be >= 0")
 
         user_id = await self._ensure_user_id()
         service = await self._ensure_service()
@@ -118,27 +102,23 @@ class ProfileRetriever:
         malformed_numeric = 0
         possible_non_music = 0
         page = 0
-        current_offset = offset
+        offset = 0
         known_total_pages: int | None = None
         known_total_items: int | None = None
 
         while True:
-            if max_items is not None and len(accepted_entries) >= max_items:
-                break
             page += 1
-            page_limit = limit if max_items is None else min(limit, max_items - len(accepted_entries))
             page_progress = f"[Page {page}]" if known_total_pages is None else f"[Page {page} of {known_total_pages}]"
             logger.progress(
                 f"[Task {task_index} of {task_total}] {page_progress} "
-                f"Fetching {list_type} (offset={current_offset}, limit={page_limit})"
+                f"Fetching {list_type} (offset={offset}, limit={limit})"
             )
-            data = await self._request_page_with_backoff(
+            data = await self._request_page(
                 service,
                 user_id=user_id,
-                page=page,
                 list_type=list_type,
-                limit=page_limit,
-                offset=current_offset,
+                limit=limit,
+                offset=offset,
             )
             response = data.get("response")
             if not isinstance(response, Mapping):
@@ -156,7 +136,7 @@ class ProfileRetriever:
                 except (TypeError, ValueError):
                     total_items = None
                 if total_items is not None and total_items >= 0:
-                    known_total_items = min(total_items, max_items) if max_items is not None else total_items
+                    known_total_items = total_items
                     known_total_pages = max(1, (known_total_items + limit - 1) // limit)
 
             if not raw_entries:
@@ -183,18 +163,10 @@ class ProfileRetriever:
                     logger.warning("Skipping possible non-music profile row (missing IDs)")
                     continue
                 accepted_entries.append(mapped)
-                if max_items is not None and len(accepted_entries) >= max_items:
-                    break
 
-            current_offset += len(raw_entries)
-            if len(raw_entries) < page_limit:
+            offset += len(raw_entries)
+            if len(raw_entries) < limit:
                 break
-
-        if max_items is not None and len(accepted_entries) >= max_items:
-            logger.warning(
-                f"{list_type} cache capped at {max_items:,} items; "
-                "results may be partial for this list"
-            )
 
         logger.progress(
             f"[Task {task_index} of {task_total}] [Page {page}] Completed {list_type}: "
@@ -239,38 +211,29 @@ class ProfileRetriever:
             metadata=dict(entry),
         )
 
-    async def _request_page_with_backoff(
+    async def _request_page(
         self,
         service: GazelleServiceAdapter,
         *,
         user_id: int,
-        page: int,
         list_type: ListType,
         limit: int,
         offset: int,
     ) -> Mapping[str, Any]:
-        """Issue one page request with exponential backoff retries."""
-        for attempt in range(1, MAX_PAGE_RETRIES + 1):
-            try:
-                return await service.get_user_torrents(
-                    list_type=list_type,
-                    user_id=user_id,
-                    limit=limit,
-                    offset=offset,
-                )
-            except ClientResponseError:
-                # Do not retry deterministic request errors (e.g., bad params).
-                raise
-            except (asyncio.TimeoutError, ClientConnectionError, aiohttp.ServerTimeoutError):
-                if attempt >= MAX_PAGE_RETRIES:
-                    raise
-                delay = 2 ** (attempt + 2)  # starts at 8s, not 2s -- gentler on the tracker
-                logger.warning(
-                    f"{self.tracker.name.upper()} timeout while fetching {list_type} page {page}; "
-                    f"retrying in {delay}s (attempt {attempt}/{MAX_PAGE_RETRIES})"
-                )
-                await asyncio.sleep(delay)
-        raise RuntimeError("Unreachable retry exit")
+        """Ask for one page. The client retries what is worth retrying, so this never does."""
+        try:
+            return await service.get_user_torrents(
+                list_type=list_type,
+                user_id=user_id,
+                limit=limit,
+                offset=offset,
+            )
+        except ClientResponseError as exc:
+            if exc.status in (401, 403):
+                # The credential (or what we remembered for it) is no longer
+                # good: learn the account afresh next time.
+                _user_ids.pop((self.tracker.url, self.tracker.api_key), None)
+            raise
 
     async def close(self) -> None:
         """Close the underlying service."""

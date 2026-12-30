@@ -1,0 +1,142 @@
+{
+  "protocol": "1.0",
+  "about": "A request for the list because of an action that isn't on it fails in passing. So it is still not known whether the service has added the action, and the request may be sent again.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 160, 60)",
+      "INSERT INTO cost_lists (service, host, costs, expires, missing_after) VALUES ('ops', 'ops.example', '{\"browse\": 10000, \"endpoint\": 1000}', 3000, NULL)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-1",
+      "answered": true
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "error": "not_listed"
+    },
+    {
+      "at": 106,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 106.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 58000,
+        "ttl": 54,
+        "total": 2
+      }
+    },
+    {
+      "at": 106.2,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000,
+        "index": 20000,
+        "new": 5000
+      }
+    },
+    {
+      "at": 107,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 5000
+      }
+    }
+  ]
+}

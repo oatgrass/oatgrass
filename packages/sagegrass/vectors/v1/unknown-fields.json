@@ -1,0 +1,123 @@
+{
+  "protocol": "1.0",
+  "about": "A later v1.x, or a fork, may add columns, tables and notes. They are ignored and kept, also when a row is written again and after a restart.",
+  "start": {
+    "sql": [
+      "ALTER TABLE limits ADD COLUMN daily INTEGER",
+      "ALTER TABLE sharing ADD COLUMN why TEXT",
+      "CREATE TABLE later (x)",
+      "INSERT INTO later VALUES (1)",
+      "INSERT INTO meta (key, value) VALUES ('sagegrass-NT.colour', 'red')"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "join"
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 101,
+      "client": "later",
+      "do": "sql",
+      "sql": [
+        "UPDATE limits SET daily = 500",
+        "INSERT INTO sharing (service, domain, total_tools, unseen_tools, set_by, set_at, last_live, why) VALUES ('red', 'red.example', 2, 1, 'later', 90, 101, 'browser')"
+      ]
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "common_limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": {
+        "spacing": 2.0,
+        "windows": [
+          [
+            10,
+            10.0
+          ]
+        ],
+        "charged": false,
+        "slows_down": false
+      }
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 3.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "total": 4,
+      "unseen": 2,
+      "expect": [
+        4,
+        2,
+        false
+      ]
+    }
+  ],
+  "rows": {
+    "later": [
+      {
+        "x": 1
+      }
+    ],
+    "meta": [
+      {
+        "key": "api_id",
+        "value": "sagegrass/v1"
+      },
+      {
+        "key": "sagegrass-NT.colour",
+        "value": "red"
+      }
+    ],
+    "limits": [
+      {
+        "session": "a",
+        "spacing": 3.0,
+        "daily": 500
+      }
+    ],
+    "sharing": [
+      {
+        "total_tools": 4,
+        "why": "browser"
+      }
+    ]
+  }
+}

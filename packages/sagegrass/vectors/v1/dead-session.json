@@ -1,0 +1,68 @@
+{
+  "protocol": "1.0",
+  "about": "A session that hasn't used the file for 30 minutes is forgotten. Calls it sent still count.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "dead",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "dead",
+      "do": "sql",
+      "sql": [
+        "INSERT INTO attempts (id, session, service, domain, action, arrived, asked, sent, counts_until) VALUES ('sent', 'dead', 'red', 'red.example', 'browse', 100, 100, 100, 5000)",
+        "INSERT INTO attempts (id, session, service, domain, action, arrived, asked) VALUES ('waiting', 'dead', 'red', 'red.example', 'browse', 100, 100)"
+      ]
+    },
+    {
+      "at": 1900,
+      "client": "b",
+      "do": "common_limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": {
+        "spacing": 2.0,
+        "windows": [
+          [
+            10,
+            10.0
+          ]
+        ],
+        "charged": false,
+        "slows_down": false
+      }
+    },
+    {
+      "at": 1900.5,
+      "client": "b",
+      "do": "common_limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": null
+    }
+  ],
+  "rows": {
+    "sessions": [],
+    "limits": [],
+    "attempts": [
+      {
+        "id": "sent"
+      }
+    ]
+  }
+}

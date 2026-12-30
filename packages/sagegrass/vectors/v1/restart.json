@@ -1,0 +1,71 @@
+{
+  "protocol": "1.0",
+  "about": "A file from before a restart: all is cleared except the known prices and any table that this version doesn't know, and each service waits for the time it was owed.",
+  "start": {
+    "sql": [
+      "INSERT INTO clock (id, written) VALUES (1, 864000)",
+      "INSERT INTO sessions (id, tool, library, library_version, protocol, started, seen) VALUES ('before', 't', 'l', '1', '1.0', 864000, 864000)",
+      "INSERT INTO services (service, domain, pause_until, refusals) VALUES ('red', 'red.example', 867600, 3)",
+      "INSERT INTO attempts (id, session, service, domain, action, arrived, asked, sent, counts_until) VALUES ('x', 'before', 'red', 'red.example', 'browse', 863999, 863999, 863999, 864009)",
+      "INSERT INTO budgets (service, domain, balance, window_ends) VALUES ('ops', 'ops.example', 100, 864050)",
+      "INSERT INTO budgets (service, domain, balance, window_ends) VALUES ('other', 'other.example', 100, 863950)",
+      "INSERT INTO cost_lists (service, host, costs, expires, fetch_attempt, fetch_until) VALUES ('ops', 'ops.example', '{\"browse\": 10000}', 864900, 'y', 864020)",
+      "INSERT INTO pauses (name, paused) VALUES ('*', 1)",
+      "CREATE TABLE later (x)",
+      "INSERT INTO later VALUES (1)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 40,
+      "client": "after",
+      "do": "join"
+    },
+    {
+      "at": 41,
+      "client": "after",
+      "do": "is_paused",
+      "service": "red",
+      "expect": false
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "service": "ops",
+        "domain": "ops.example",
+        "pause_until": 90.0,
+        "pause_reason": "restart",
+        "refusals": 0
+      },
+      {
+        "service": "red",
+        "domain": "red.example",
+        "pause_until": 3640.0,
+        "pause_reason": "restart",
+        "refusals": 0
+      }
+    ],
+    "attempts": [],
+    "budgets": [],
+    "pauses": [],
+    "sessions": [
+      {
+        "id": "after"
+      }
+    ],
+    "cost_lists": [
+      {
+        "host": "ops.example",
+        "costs": "{\"browse\": 10000}",
+        "expires": null,
+        "fetch_attempt": null
+      }
+    ],
+    "later": [
+      {
+        "x": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "protocol": "1.0",
+  "about": "An action that costs more than a whole window is known to hold is never sent.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "huge",
+      "cost": 60001,
+      "error": "costs_too_much"
+    }
+  ]
+}

@@ -12,24 +12,32 @@ from oatgrass.__version__ import __version__
 try:
     import asyncio
     import argparse
+    import codecs
     import json
+    import re
     import time
     import traceback
-    from dataclasses import asdict
+    from dataclasses import asdict, dataclass, field
     from datetime import datetime
     from pathlib import Path
     from rich.prompt import Prompt
     from rich.table import Table
-    from typing import Literal, Optional, cast
+    from typing import Literal, NoReturn, cast
     from oatgrass import logger
-    from .config import OatgrassConfig, TrackerConfig, load_config
+    from .config import OatgrassConfig, TrackerConfig, load_config, resolve_config_path
     from .api_verification import verify_api_keys, API_SERVICES
+    from .pacing_cli import COMMAND_WORDS, normalize_slow_argv
     from .rate_limits import (
         describe_slow_mode_once,
         GAZELLE_MIN_INTERVAL_SECONDS,
         get_effective_interval,
+        PacingCoordinationUnavailable,
+        set_budget_min_interval,
+        set_high_priority,
         set_slow_mode_concurrent_runs,
     )
+    from .response_cache import TTL_RECHECK_SECONDS, cache as response_cache, configure_from_settings
+    from .search.resilience import ServerUnreachable
     from .profile.menu_service import ProfileMenuService, build_profile_summary, render_profile_summaries
     from .profile.retriever import (
         ListType,
@@ -39,9 +47,48 @@ try:
     from .profile.profile_search import run_profile_search_workflow
     from .profile.session_state import ProfileSessionState
     from .profile.tracker_selection import configured_profile_trackers, resolve_profile_tracker
-    from .search.group_search import run_group_search_workflow, _next_run_path
+    from .search.group_search import run_group_search_workflow, _next_run_path, ScanOutcome
+    from .search.url_utils import (
+        artist_name_url,
+        check_scan_target,
+        default_source_key,
+        pick_target_tracker,
+        resolve_source_key,
+        scan_source_key,
+        target_choices,
+    )
+    from .search.gazelle_client import GazelleServiceAdapter
+    from .redaction import redact, without_private_fields
+    from .preferences import (
+        OUTCOME_COMPLETED,
+        OUTCOME_SKIPPED,
+        PreferencesError,
+        PreferencesStore,
+        parse_positive_int,
+        preferences_path_for,
+        refused_on,
+    )
+    from .collage_draw import (
+        DRAW_MODE_LABELS,
+        MISS_STREAK,
+        CollageDrawer,
+        DrawFilters,
+        DrawMode,
+        DrawResult,
+        category_table,
+        collage_url,
+    )
     from .search.candidate_policy import CandidatePolicy, PolicySummary, parse_candidate_policy
-    from .tracker_profile import resolve_tracker_profile
+    from .search.depth import (
+        Depth,
+        Effort,
+        from_legacy_flags,
+        parse_depth,
+        parse_effort,
+        parse_minutes,
+        search_flags,
+    )
+    from .tracker_profile import behaves_as, resolve_tracker_profile
 except ImportError as e:
     print(f"Error: Missing required dependency: {e}")
     print("Please install required dependencies: pip install -r requirements.txt")
@@ -66,26 +113,32 @@ class _SharedConsoleProxy:
 console = _SharedConsoleProxy()
 PROFILE_SEARCH_BEST_CASE_CALLS_PER_ROW = 3
 _CLI_SESSION_START_MONOTONIC = time.monotonic()
-_SCIPY_AVAILABLE: bool | None = None
-_SCIPY_STARTUP_WARNING_EMITTED = False
 MAIN_MENU_SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     (
-        "Search for Cross-Upload Candidates",
+        "Search for cross-upload candidates",
         (
-            ("S", "Search a collage or album"),
+            ("S", "Search a collage, artist or album"),
+            ("R", "Random collage"),
         ),
     ),
     (
-        "Search using Profile",
+        "Look up a list",
         (
-            ("1", "Get my profile list of previous torrents"),
-            ("2", "Search using a cached profile list"),
+            ("F", "Forage: look up a list of albums"),
+        ),
+    ),
+    (
+        "Search using your profile",
+        (
+            ("1", "Get my profile lists (snatched, uploaded, ...)"),
+            ("2", "Search a saved profile list"),
         ),
     ),
     (
         "Tools",
         (
-            ("V", "Verify API Keys"),
+            ("V", "Verify API keys"),
+            ("P", "Preferences"),
         ),
     ),
     (
@@ -127,10 +180,15 @@ def _write_crash_report() -> Path | None:
         output_dir = Path("output")
         output_dir.mkdir(parents=True, exist_ok=True)
         crash_path = output_dir / f"crash-{datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
-        crash_path.write_text(traceback.format_exc(), encoding="utf-8")
+        crash_path.write_text(redact(traceback.format_exc()), encoding="utf-8")
         return crash_path
     except OSError:
         return None
+
+
+def _exit_with_error(message: str, code: int) -> NoReturn:
+    _ui_error(message)
+    sys.exit(code)
 
 
 def _emit_slow_mode_info_once() -> None:
@@ -144,6 +202,9 @@ def _emit_slow_mode_info_once() -> None:
 def _ui_prompt(label: str, default: str | None = None) -> str:
     if default is None:
         return Prompt.ask(label)
+    if default == "":
+        # Shown, an empty default reads "()" after the label.
+        return Prompt.ask(label, default="", show_default=False)
     return Prompt.ask(label, default=default)
 
 
@@ -176,13 +237,9 @@ def _ui_prompt_yesno(
 
 
 def _resolve_candidate_policy_from_flags(args: argparse.Namespace) -> CandidatePolicy:
-    policy = parse_candidate_policy(
-        perfect=bool(getattr(args, "perfect", False)),
-        perfecter=bool(getattr(args, "perfecter", False)),
-    )
-    if bool(getattr(args, "perfect", False)) and bool(getattr(args, "perfecter", False)):
+    if args.perfect and args.perfecter:
         _ui_warn("Both --perfect and --perfecter were provided; using --perfecter.")
-    return policy
+    return parse_candidate_policy(perfect=args.perfect, perfecter=args.perfecter)
 
 
 def _reset_cli_session_timer() -> None:
@@ -205,35 +262,8 @@ def _ui_goodbye_with_elapsed() -> None:
     _ui_info(f"Goodbye! Elapsed {_format_elapsed_runtime(elapsed)}")
 
 
-def _has_scipy() -> bool:
-    global _SCIPY_AVAILABLE
-    if _SCIPY_AVAILABLE is not None:
-        return _SCIPY_AVAILABLE
-    try:
-        import scipy  # noqa: F401
-    except Exception:
-        _SCIPY_AVAILABLE = False
-    else:
-        _SCIPY_AVAILABLE = True
-    return _SCIPY_AVAILABLE
-
-
-def _emit_scipy_startup_warning_once() -> None:
-    global _SCIPY_STARTUP_WARNING_EMITTED
-    if _SCIPY_STARTUP_WARNING_EMITTED or _has_scipy():
-        return
-    _ui_warn("scipy not found: edition comparisons are disabled.")
-    _ui_warn("Try `source venv/bin/activate` before launching oatgrass.")
-    _SCIPY_STARTUP_WARNING_EMITTED = True
-
-
-def redact_api_key(key: str) -> str:
-    """Redact API key showing first 2 and last 2 characters"""
-    if not key:
-        return ""
-    if len(key) <= 4:
-        return "****"
-    return f"{key[:2]}....{key[-2:]}"
+def _key_status(key: str) -> str:
+    return "✓ Set" if key else "✗ Not set"
 
 
 def display_config_table(config: OatgrassConfig):
@@ -243,23 +273,18 @@ def display_config_table(config: OatgrassConfig):
     table = Table(title="API configuration")
     table.add_column("Service", style="cyan")
     table.add_column("Status", style="green")
-    api_keys = config.api_keys.model_dump()
-    for service, key in api_keys.items():
-        if key:
-            status = f"✓ Configured = {redact_api_key(key)}"
-        else:
-            status = "✗ Not set"
+    for service, key in config.api_keys.model_dump().items():
         display_name = API_SERVICES.get(service, (None, service.replace("_", " ").title()))[1]
-        table.add_row(display_name, status)
+        table.add_row(display_name, _key_status(key))
     for tracker_name, tracker in config.trackers.items():
-        if tracker.api_key:
-            status = f"✓ Configured = {redact_api_key(tracker.api_key)}"
-        else:
-            status = "✗ Not set"
-        table.add_row(f"{tracker_name.upper()} Tracker", status)
+        table.add_row(f"{tracker_name.upper()} Tracker", "✗ Refused" if refused_on(tracker) else _key_status(tracker.api_key))
     console.print(table)
     console.print()
     console.print()
+
+
+def _response_cache_in_use() -> bool:
+    return response_cache.enabled
 
 
 def main_menu(config: OatgrassConfig):
@@ -268,9 +293,14 @@ def main_menu(config: OatgrassConfig):
 
     while True:
         _render_main_menu(config)
-        choice = Prompt.ask("Choice", default="V").upper()
-        should_continue = _handle_main_menu_choice(config, cache, choice)
-        if not should_continue:
+        # No default: an accidental Enter only redraws the menu, never sends API calls.
+        try:
+            choice = Prompt.ask("Choice", default="", show_default=False).strip().upper()
+        except EOFError:  # Ctrl-D quits like Q
+            choice = "Q"
+        if not choice:
+            continue
+        if not _handle_main_menu_choice(config, cache, choice):
             return
 
 
@@ -278,17 +308,15 @@ def _render_main_menu(config: OatgrassConfig) -> None:
     console.clear()
     from rich.panel import Panel
 
-    console.print(Panel("[bold blue]OATGRASS - Feed the gazelles[/bold blue]\nFind candidates for cross-uploading"))
+    console.print(Panel("[bold blue]OATGRASS - Feed the Gazelles[/bold blue]\nFind candidates for cross-uploading"))
     console.print()
     _emit_slow_mode_info_once()
     display_config_table(config)
-    for section_idx, (section_title, items) in enumerate(MAIN_MENU_SECTIONS):
+    for section_title, items in MAIN_MENU_SECTIONS:
         console.print(section_title)
         for key, label in items:
             console.print(f"    [{key}] {label}")
-        if section_idx < len(MAIN_MENU_SECTIONS) - 1:
-            console.print()
-    console.print()
+        console.print()
 
 
 def _handle_main_menu_choice(config: OatgrassConfig, cache: ProfileSessionState, choice: str) -> bool:
@@ -302,18 +330,35 @@ def _handle_main_menu_choice(config: OatgrassConfig, cache: ProfileSessionState,
         "2": lambda: _handle_profile_search_action(config, cache),
         "V": lambda: asyncio.run(verify_api_keys(config)),
         "S": lambda: _run_group_search_prompt(config),
+        "R": lambda: _run_random_collage(config),
+        "P": lambda: _run_preferences(config),
+        # The places of these two before the preferences screen; both keys still work.
+        "H": lambda: _run_set_highest_collage_id(config),
+        "C": lambda: _run_set_cache_hours(config),
+        "F": lambda: _run_forage_prompt(config),
     }
     handler = handlers.get(choice)
     if handler is None:
         _ui_warn("Unknown choice. Please select a listed option.")
         _ui_prompt("Press Enter to continue", default="")
         return True
-    handler()
-    if choice == "V":
-        _ui_info("Verification complete.")
+    try:
+        result = handler()
+    except (PacingCoordinationUnavailable, ServerUnreachable, OSError) as exc:
+        # An expected failure (network, pacing state, a file): say so and stay in the menu.
+        _ui_error(str(exc) or type(exc).__name__)
         _ui_prompt("Press Enter to continue", default="")
-    elif choice == "S":
-        _ui_info("Search mode run complete.")
+        return True
+    if choice == "S":
+        ended = {
+            ScanOutcome.COMPLETED: "Scan finished.",
+            ScanOutcome.STOPPED: "Scan stopped at the time limit; run it again to continue.",
+            ScanOutcome.FAILED: "Scan did not finish; see the messages above.",
+        }.get(result)
+        if ended:
+            (_ui_warn if result is ScanOutcome.FAILED else _ui_info)(ended)
+    # The other handlers ask for Enter themselves, only where there is something to read.
+    if choice in {"1", "2", "S", "V"} and result != _BACK:
         _ui_prompt("Press Enter to continue", default="")
     return True
 
@@ -332,7 +377,6 @@ def _select_profile_list_action(
         else resolve_profile_tracker(config, tracker_choice)
     )
     if selected is None:
-        _ui_prompt("Press Enter to continue", default="")
         return None
     tracker_key, tracker = selected
 
@@ -341,16 +385,13 @@ def _select_profile_list_action(
         available_list_types = [list_type for list_type in available_list_types if cache.has_list(tracker_key, list_type)]
         if not available_list_types:
             _ui_warn("No non-empty lists were found in the loaded snapshot.")
-            _ui_prompt("Press Enter to continue", default="")
             return None
 
     list_choice = _prompt_profile_list_choice(available_list_types)
     if list_choice is None:
-        _ui_prompt("Press Enter to continue", default="")
         return None
     selected_lists = available_list_types if list_choice == "all" else [list_choice]
     if tracker_choice != "disk" and not _ensure_cache_for_followup_action(config, cache, selected_lists, tracker_key):
-        _ui_prompt("Press Enter to continue", default="")
         return None
     return tracker_key, tracker, selected_lists
 
@@ -364,7 +405,6 @@ def _handle_profile_summary_action(config: OatgrassConfig, cache: ProfileSession
         _ui_error(f"Profile summary failed: {exc}")
     else:
         _ui_info("Profile summary complete.")
-    _ui_prompt("Press Enter to continue", default="")
 
 
 def _handle_profile_search_action(config: OatgrassConfig, cache: ProfileSessionState) -> None:
@@ -373,34 +413,22 @@ def _handle_profile_search_action(config: OatgrassConfig, cache: ProfileSessionS
         return
 
     tracker_key, _tracker, list_types = selected
-    group_only_mode = False
-    if not _has_scipy():
-        group_only_mode = True
-
     selected_with_rows = [list_type for list_type in list_types if cache.has_list(tracker_key, list_type)]
     if not selected_with_rows:
-        _ui_warn("Selected profile list(s) have no cached rows.")
-        _ui_prompt("Press Enter to continue", default="")
+        _ui_warn("Nothing saved in that list yet. Get it first with 1.")
         return
 
     if len(selected_with_rows) > 1:
         _ui_info(f"Selected lists: {', '.join(selected_with_rows)}")
     total_rows = sum(len(cache.get_list(tracker_key, list_type)) for list_type in selected_with_rows)
-    _show_profile_search_estimate(config, tracker_key, selected_with_rows[0], total_rows)
-    console.print("\nCandidate policy:")
-    console.print("  [A] All (default) - current behavior")
-    console.print("  [P] Perfect - FLAC-only, quality scoring")
-    console.print("  [R] Perfecter - stricter media/encoding policy")
-    policy_choice = _ui_prompt("Candidate policy", default="A").strip().upper()
-    candidate_policy = {
-        "A": CandidatePolicy.STANDARD,
-        "P": CandidatePolicy.PERFECT,
-        "R": CandidatePolicy.PERFECTER,
-    }.get(policy_choice, CandidatePolicy.STANDARD)
+    target_key = _prompt_target_tracker(config, tracker_key)
+    _show_profile_search_estimate(config, tracker_key, selected_with_rows[0], total_rows, target_key)
+    candidate_policy = _prompt_candidate_policy(_saved_candidate_policy(config))
     if not _ui_prompt_yesno("Continue profile search?", default_yes=True, allow_cancel=True):
-        _ui_prompt("Press Enter to continue", default="")
         return
 
+    # Once for all its lists: forget answers held from an earlier search, whatever their age.
+    response_cache.begin_scan(fresh=response_cache.fresh)
     total_processed = 0
     total_skipped = 0
     all_candidates: list[tuple[str, int]] = []
@@ -414,8 +442,8 @@ def _handle_profile_search_action(config: OatgrassConfig, cache: ProfileSessionS
                 source_tracker_key=tracker_key,
                 list_type=list_type,
                 entries=entries,
-                group_only=group_only_mode,
                 candidate_policy=candidate_policy,
+                target_key=target_key,
             )
         )
         total_processed += result.processed
@@ -430,7 +458,6 @@ def _handle_profile_search_action(config: OatgrassConfig, cache: ProfileSessionS
         total_skipped,
         aggregate_policy_summary if candidate_policy != CandidatePolicy.STANDARD else None,
     )
-    _ui_prompt("Press Enter to continue", default="")
 
 
 async def _run_profile_summary_menu(
@@ -445,20 +472,10 @@ async def _run_profile_summary_menu(
         summaries = [build_profile_summary(list_type, entries) for list_type, entries in lists.items()]
         render_profile_summaries(console, tracker.name.upper(), summaries)
         saved_path = _persist_profile_lists(lists, tracker.name.upper())
-        _ui_info(f"Profile lists persisted to {saved_path}")
+        _ui_info(f"Saved your profile lists to {saved_path}")
         return tracker_key, lists
     finally:
         await service.close()
-
-
-def _serialize_profile_entries(entries: list[ProfileTorrent]) -> list[dict]:
-    serialized: list[dict] = []
-    for entry in entries:
-        data = asdict(entry)
-        metadata = data.get("metadata")
-        data["metadata"] = dict(metadata or {})
-        serialized.append(data)
-    return serialized
 
 
 def _persist_profile_lists(
@@ -466,17 +483,12 @@ def _persist_profile_lists(
     tracker_name: str,
     output_dir: Path | None = None,
 ) -> Path:
-    run_path = _next_run_path(output_dir or Path("output"))
-    json_path = run_path.with_suffix(".profile-lists.json")
+    json_path = _next_run_path(output_dir or Path("output"), ".profile-lists.json")
     payload = {
         "tracker": tracker_name,
-        "lists": {
-            list_type: _serialize_profile_entries(entries)
-            for list_type, entries in lists.items()
-        },
+        "lists": {list_type: [asdict(entry) for entry in entries] for list_type, entries in lists.items()},
     }
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(payload, indent=2))
+    json_path.write_text(json.dumps(without_private_fields(payload), indent=2), encoding="utf-8")
     return json_path
 
 
@@ -517,28 +529,25 @@ def _ensure_cache_for_followup_action(
     list_types: list[ListType],
     tracker_key: str,
 ) -> bool:
-    default_source = "C" if any(cache.has_list(tracker_key, list_type) for list_type in list_types) else "F"
-    source = _prompt_profile_source_choice(default_source)
+    has_cached = any(cache.has_list(tracker_key, list_type) for list_type in list_types)
+    source = _prompt_profile_source_choice(has_cached)
     if source is None:
         return False
     if source == "cached":
-        if not any(cache.has_list(tracker_key, list_type) for list_type in list_types):
-            joined = ", ".join(list_types)
+        if not has_cached:
             _ui_warn(
-                f"No cached rows found for selected list(s) [{joined}] on {tracker_key.upper()} for option 2/M."
+                "Nothing has been cached for this list since Oatgrass started. "
+                "To use a list saved by an earlier run, choose [L] Load from file at \"Source tracker\"."
             )
-            return False
-        return True
-    if source == "fetch":
-        tracker_key, lists = asyncio.run(
-            _run_profile_summary_menu(config, tracker_key=tracker_key, list_types=list_types)
-        )
-        cache.set_snapshot(tracker_key, lists)
+        return has_cached
+    tracker_key, lists = asyncio.run(
+        _run_profile_summary_menu(config, tracker_key=tracker_key, list_types=list_types)
+    )
+    cache.set_snapshot(tracker_key, lists)
 
     available = [list_type for list_type in list_types if cache.has_list(tracker_key, list_type)]
     if not available:
-        joined = ", ".join(list_types)
-        _ui_warn(f"Selected list(s) [{joined}] are empty after source selection.")
+        _ui_warn(f"Selected list(s) [{', '.join(list_types)}] are empty after source selection.")
         return False
     missing = [list_type for list_type in list_types if list_type not in available]
     if missing:
@@ -546,11 +555,14 @@ def _ensure_cache_for_followup_action(
     return True
 
 
-def _prompt_profile_source_choice(default: str) -> str | None:
+def _prompt_profile_source_choice(has_cached: bool) -> str | None:
     console.print("\nProfile source:")
     console.print("  [F] Fetch now")
-    console.print("  [C] Use cached")
-    choice = _ui_prompt("Source", default=default).strip().lower()
+    if has_cached:
+        console.print("  [C] Use cached")
+    else:
+        console.print("  [C] Use cached (not available: nothing cached since Oatgrass started)", style="dim")
+    choice = _ui_prompt("Source", default="C" if has_cached else "F").strip().lower()
     if choice not in {"f", "fetch", "c", "cached", "cache"}:
         _ui_warn("Invalid profile source choice.")
         return None
@@ -656,7 +668,7 @@ def _prompt_source_tracker_choice(
 
     console.print("\nSource tracker:")
     for key, tracker in trackers:
-        console.print(f"  [{key.upper()}] {tracker.name.upper()} ({tracker.url})")
+        console.print(f"  [{key.upper()}] {tracker.label}")
     if allow_load_from_disk:
         console.print("  [L] Load from file")
     selected = _ui_prompt("Source tracker", default=default_choice).strip()
@@ -665,129 +677,725 @@ def _prompt_source_tracker_choice(
     return resolve_profile_tracker(config, selected)[0]
 
 
-def _run_group_search_prompt(config: OatgrassConfig) -> None:
-    def _prompt_menu_choice(
-        title: str,
-        prompt_label: str,
-        options: list[tuple[str, str]],
-        *,
-        default: str,
-    ) -> str:
-        console.print(f"\n{title}:")
-        for key, label in options:
-            console.print(f"  [{key}] {label}")
-        return _ui_prompt(prompt_label, default=default).strip().upper()
+def _prompt_target_tracker(config: OatgrassConfig, source_key: str) -> str | None:
+    """Ask which tracker to search, if there is a choice. None: the only possible one."""
+    choices = target_choices(config.trackers, source_key)
+    if not choices or (len(choices) == 1 and choices[0][1].like is None):
+        return None
+    keys = {key.upper(): key for key, _tracker in choices}
+    answer = _prompt_menu_choice(
+        f"Compare {config.trackers[source_key].name.upper()} with",
+        "Tracker to search",
+        [(key.upper(), tracker.label) for key, tracker in choices],
+        default=next(iter(keys)),
+    )
+    return keys[answer]
 
-    search_mode_target = _strip_surrounding_quotes(_ui_prompt("Enter Group/Collage URL or ID").strip())
+
+def _prompt_menu_choice(
+    title: str,
+    prompt_label: str,
+    options: list[tuple[str, str]],
+    *,
+    default: str,
+) -> str:
+    console.print(f"\n{title}:")
+    for key, label in options:
+        console.print(f"  [{key}] {label}")
+    keys = [key.upper() for key, _label in options]
+    while True:
+        answer = _ui_prompt(prompt_label, default=default).strip().upper() or default.upper()
+        if answer in keys:
+            return answer
+        # Ask again rather than guess: a wrong guess can scan the wrong thing.
+        _ui_warn(f"'{answer}' is not one of the choices. Type {' or '.join(filter(None, [', '.join(keys[:-1]), keys[-1]]))}.")
+
+
+_POLICY_CHOICES: tuple[tuple[str, CandidatePolicy, str, str], ...] = (
+    ("A", CandidatePolicy.STANDARD, "All", "every valid candidate; recommended for new users"),
+    ("P", CandidatePolicy.PERFECT, "Perfect", "FLAC only: no MP3 or AAC"),
+    (
+        "R",
+        CandidatePolicy.PERFECTER,
+        "Perfecter",
+        "FLAC from CD or vinyl only: no WEB, MP3 or AAC; some upper-class users may prefer this",
+    ),
+)
+
+
+def _saved_candidate_policy(config: OatgrassConfig) -> CandidatePolicy:
+    return PreferencesStore(preferences_path_for(config)).get_candidate_policy()
+
+
+def _prompt_candidate_policy(default: CandidatePolicy, title: str = "Candidate policy") -> CandidatePolicy:
+    choice = _prompt_menu_choice(
+        title,
+        "Candidate policy",
+        [
+            (key, f"{name}{' (default)' if policy is default else ''} - {what}")
+            for key, policy, name, what in _POLICY_CHOICES
+        ],
+        default=next(key for key, policy, _name, _what in _POLICY_CHOICES if policy is default),
+    )
+    return next(policy for key, policy, _name, _what in _POLICY_CHOICES if key == choice)
+
+
+def _run_forage_prompt(config: OatgrassConfig) -> None:
+    """Menu: forage a list (one 'Artist - Album' per line) on the trackers that have keys."""
+    from .forage.cli import ForageError, ForageOptions, run_forage
+
+    text = _strip_surrounding_quotes(_ui_prompt("List file (one 'Artist - Album' per line; blank to go back)", default="").strip())
+    if not text:
+        return
+    path = Path(text).expanduser()
+    if not path.is_file():
+        _ui_warn(f"File not found: {path}")
+        _ui_prompt("Press Enter to continue", default="")
+        return
+    keyed = {key.upper(): tracker for key, tracker in config.trackers.items() if tracker.api_key}
+    tracker_choice: str | None = None
+    if len(keyed) > 1 or any(t.like for t in keyed.values()):
+        # A tracker with ``like`` is only searched if named
+        names = ", ".join(t.name.upper() for t in keyed.values() if t.like is None)
+        choice = _prompt_menu_choice(
+            "Trackers",
+            "Trackers",
+            [
+                *([("A", f"All: {names} (default)")] if names else []),
+                *((key, f"{t.name.upper()} only") for key, t in keyed.items()),
+            ],
+            default="A" if names else next(iter(keyed)),
+        )
+        if choice in keyed:
+            tracker_choice = keyed[choice].name
+    try:
+        outcome = run_forage(config, path, ForageOptions(tracker=tracker_choice))
+    except ForageError as exc:
+        _ui_error(str(exc))
+    else:
+        if outcome.code == 130:
+            _ui_info("Forage stopped; results so far are saved.")
+    _ui_prompt("Press Enter to continue", default="")
+
+
+_BACK = "back"  # the user left a prompt blank to return to the menu
+
+
+def _run_group_search_prompt(config: OatgrassConfig) -> object:
+    """Ask for a target and the scan options, then scan. Returns the ScanOutcome, or None if nothing ran."""
+    if not config.trackers:
+        _ui_warn("Your config file has no tracker with an api_key, so there is nothing to scan.")
+        return None
+    search_mode_target = _strip_surrounding_quotes(
+        _ui_prompt("Collage, artist or album URL, an ID, or an artist's name (blank to go back)", default="").strip()
+    )
+    if not search_mode_target:
+        return _BACK
 
     tracker_key: str | None = None
-    if not (search_mode_target.startswith("http://") or search_mode_target.startswith("https://")):
-        if not search_mode_target.isdigit() or int(search_mode_target) <= 0:
-            _ui_warn("Bare ID must be a positive integer.")
-            return
+    if not search_mode_target.startswith(("http://", "https://")):
+        if re.fullmatch(r"-\d+|0+", search_mode_target):
+            _ui_warn(f"Not a URL or an ID: {search_mode_target}. An ID is a positive number.")
+            return None
+        if ".php" in search_mode_target.lower():  # a link without its https://, not a name
+            _ui_warn(f"Not a full URL: {search_mode_target}. Start it with https://")
+            return None
 
-        id_type = _prompt_menu_choice(
-            "ID type (for bare ID)",
-            "ID type",
-            [
-                ("G", "Group ID (default)"),
-                ("C", "Collage ID"),
-            ],
-            default="G",
-        )
-        if id_type not in {"G", "C"}:
-            _ui_warn(f"Unknown ID type '{id_type}'. Defaulting to G.")
-            id_type = "G"
+        id_type = "N"
+        if search_mode_target.isdigit():
+            id_type = _prompt_menu_choice(
+                f"What is {search_mode_target}?",
+                "ID type",
+                [
+                    ("G", "An album (group) ID (default)"),
+                    ("C", "A collage ID"),
+                    ("A", "An artist ID"),
+                    ("N", "An artist's name"),
+                ],
+                default="G",
+            )
 
         tracker_lookup = {key.upper(): key for key in config.trackers}
-        default_tracker = max(tracker_lookup)
+        ordinary = [key for key in config.trackers if config.trackers[key].like is None]
+        default_tracker = (default_source_key(config.trackers) if ordinary else next(iter(config.trackers))).upper()
         tracker_choice = _prompt_menu_choice(
-            "Tracker (for bare ID)",
+            f'Which tracker is the artist "{search_mode_target}" on?' if id_type == "N" else "Which tracker is it on?",
             "Tracker",
-            [
-                (upper, f"{config.trackers[key].name.upper()} ({config.trackers[key].url})")
-                for upper, key in tracker_lookup.items()
-            ],
+            [(upper, config.trackers[key].label) for upper, key in tracker_lookup.items()],
             default=default_tracker,
         )
-        selected_tracker_key = tracker_lookup.get(tracker_choice)
-        if selected_tracker_key is None:
-            _ui_warn(f"Unknown tracker '{tracker_choice}'. Defaulting to {default_tracker}.")
-            selected_tracker_key = tracker_lookup[default_tracker]
+        selected_tracker_key = tracker_lookup[tracker_choice]
+        tracker = config.trackers[selected_tracker_key]
 
         if id_type == "C":
-            collage_tracker = config.trackers[selected_tracker_key]
-            search_mode_target = f"{collage_tracker.url.rstrip('/')}/collages.php?id={search_mode_target}"
+            search_mode_target = collage_url(tracker.url, search_mode_target)
+        elif id_type == "A":
+            search_mode_target = f"{tracker.url.rstrip('/')}/artist.php?id={search_mode_target}"
+        elif id_type == "N":
+            search_mode_target = artist_name_url(tracker, search_mode_target)
         else:
             tracker_key = selected_tracker_key
 
+    try:
+        source_key = scan_source_key(config.trackers, search_mode_target, tracker_key)
+        target_key = _prompt_target_tracker(config, source_key)
+        check_scan_target(config.trackers, search_mode_target, tracker_key, target_key)
+    except ValueError as exc:  # before the option questions, so a typo costs nothing
+        _ui_warn(str(exc))
+        return None
+    options = _prompt_group_search_options(config)
+    return _launch_group_search(config, search_mode_target, tracker_key, options, target_key)
+
+
+@dataclass(frozen=True)
+class GroupSearchOptions:
+    """The answers to the scan-options prompts (output, policy, depth, effort, time limit, saved results).
+
+    ``strict`` / ``basic`` / ``no_discogs`` are what depth and effort mean to the workflow
+    (see search/depth.py); ``depth`` also chooses which results are kept."""
+
+    strict: bool
+    abbrev: bool
+    debug: bool
+    basic: bool
+    no_discogs: bool
+    candidate_policy: CandidatePolicy
+    depth: Depth = Depth.EDITIONS
+    max_minutes: float | None = None
+    fresh: bool = False
+
+
+def _prompt_group_search_options(config: OatgrassConfig) -> GroupSearchOptions:
     output_choice = _prompt_menu_choice(
         "Output mode",
         "Output mode",
         [
-            ("N", "Normal (default) - Full edition details, confidence scores"),
-            ("C", "Compact - One line per group"),
-            ("D", "Debug - API calls, JSON responses, timestamps"),
+            ("N", "Normal (default) - full edition details and confidence scores"),
+            ("C", "Compact - one line per album"),
+            ("D", "Debug - every API call, reply and timestamp"),
         ],
         default="N",
     )
-    abbrev = output_choice == "C"
-    debug = output_choice == "D"
+    candidate_policy = _prompt_candidate_policy(_saved_candidate_policy(config))
 
-    policy_choice = _prompt_menu_choice(
-        "Candidate policy",
-        "Candidate policy",
+    depth_choice = _prompt_menu_choice(
+        "How deep to look",
+        "Depth",
         [
-            ("A", "All (default) - current behavior"),
-            ("P", "Perfect - FLAC-only, quality scoring"),
-            ("R", "Perfecter - stricter media/encoding policy"),
+            ("G", "Groups - albums missing on the other tracker (fastest)"),
+            ("M", "Media - plus media it lacks (CD, vinyl, ...)"),
+            ("E", "Editions (default) - plus editions it lacks"),
+            ("A", "All - plus encoding gaps in media it already has"),
         ],
-        default="A",
+        default="E",
     )
-    candidate_policy = {
-        "A": CandidatePolicy.STANDARD,
-        "P": CandidatePolicy.PERFECT,
-        "R": CandidatePolicy.PERFECTER,
-    }.get(policy_choice, CandidatePolicy.STANDARD)
+    depth = parse_depth(depth_choice)
 
-    if _has_scipy():
-        matching_choice = _prompt_menu_choice(
-            "Matching mode",
-            "Matching mode",
+    has_discogs = bool(getattr(getattr(config, "api_keys", None), "discogs_key", ""))
+    effort_choice = _prompt_menu_choice(
+        "How hard to search the other tracker",
+        "Effort",
+        [
+            (
+                "T",
+                "Thorough (default) - Standard, plus Discogs name variations"
+                + ("" if has_discogs else " (no Discogs key set, so the same as Standard)"),
+            ),
+            ("S", "Standard - name variations, no Discogs"),
+            ("Q", "Quick - the name as written, one try (may miss matches)"),
+        ],
+        default="T",
+    )
+    effort = parse_effort(effort_choice)
+
+    minutes_text = _ui_prompt("Time limit in minutes (blank for none)", default="").strip()
+    max_minutes = parse_minutes(minutes_text)
+    if minutes_text and max_minutes is None:
+        _ui_warn(f"'{minutes_text}' is not a number of minutes; no time limit.")
+
+    fresh = False
+    if _response_cache_in_use():
+        saved_choice = _prompt_menu_choice(
+            "Saved answers (from the trackers in the last few hours)",
+            "Saved answers",
             [
-                ("E", "Edition-aware (default) - Match at edition/media/encoding level"),
-                ("G", "Group-only - Stop when group is found"),
+                ("R", "Reuse them (default)"),
+                ("A", "Ask the trackers again"),
             ],
-            default="E",
+            default="R",
         )
-        basic = matching_choice == "G"
-    else:
-        basic = True
+        fresh = saved_choice == "A"
 
-    fallback_choice = _prompt_menu_choice(
-        "Fallback mode",
-        "Fallback mode",
-        [
-            ("F", "Full 5-tier search (default) - Exact + normalization + Discogs"),
-            ("D", "Disable Discogs (4-tier) - Skip artist name variations"),
-            ("X", "Exact match only (1-tier) - Fastest, may miss matches"),
-        ],
-        default="F",
-    )
-    no_fallback = fallback_choice == "X"
-    no_discogs = fallback_choice == "D" or (fallback_choice == "F" and not config.api_keys.discogs_key)
-
-    asyncio.run(run_group_search_workflow(
-        config,
-        search_mode_target,
-        tracker_key=tracker_key,
-        strict=no_fallback,
-        abbrev=abbrev,
-        debug=debug,
+    strict, basic, no_discogs = search_flags(depth, effort, has_discogs_key=has_discogs)
+    return GroupSearchOptions(
+        strict=strict,
+        abbrev=output_choice == "C",
+        debug=output_choice == "D",
         basic=basic,
         no_discogs=no_discogs,
         candidate_policy=candidate_policy,
-    ))
+        depth=depth,
+        max_minutes=max_minutes,
+        fresh=fresh,
+    )
+
+
+def _launch_group_search(
+    config: OatgrassConfig,
+    target: str,
+    tracker_key: str | None,
+    options: GroupSearchOptions,
+    target_key: str | None = None,
+) -> object:
+    """Run the existing group/collage search workflow. Returns its ScanOutcome."""
+    fresh_before = response_cache.fresh
+    response_cache.begin_scan(fresh=options.fresh)
+    try:
+        return asyncio.run(run_group_search_workflow(
+            config,
+            target,
+            tracker_key=tracker_key,
+            strict=options.strict,
+            abbrev=options.abbrev,
+            debug=options.debug,
+            basic=options.basic,
+            no_discogs=options.no_discogs,
+            candidate_policy=options.candidate_policy,
+            depth=options.depth,
+            max_minutes=options.max_minutes,
+            target_key=target_key,
+        ))
+    finally:
+        # The choice was for this scan, not for what the menu runs next
+        response_cache.fresh = fresh_before
+
+
+# --------------------------------------------------------------- Random collage
+#
+# Draws an existing collage from a source tracker (API lookups between 1 and the
+# saved "highest collage ID"; see collage_draw.py) and hands the chosen URL to
+# the same scan workflow as entering it by hand.
+
+
+@dataclass
+class RandomCollageSession:
+    """Process-lifetime state for Random collage. Nothing here is saved."""
+
+    drawers: dict[str, CollageDrawer] = field(default_factory=dict)
+    scan_options: GroupSearchOptions | None = None
+    last_tracker_key: str | None = None
+
+
+_RANDOM_COLLAGE_SESSION = RandomCollageSession()
+
+
+def _prompt_highest_collage_id(tracker: TrackerConfig, *, current: int | None) -> int | None:
+    """Ask for the highest collage ID, saying where to find it if none is saved. None means the user pressed Enter (cancel / keep)."""
+    if current is None:
+        _ui_info(f"Random collage needs the highest collage ID on {tracker.name.upper()}.")
+        _ui_info(
+            f"Open {tracker.url.rstrip('/')}/collages.php in your browser and note the ID in the newest "
+            "collage's link (collages.php?id=NUMBER). Oatgrass never loads that page itself."
+        )
+    label = "Highest collage ID (Enter to cancel)" if current is None else f"Highest collage ID (Enter keeps {current})"
+    while True:
+        text = _ui_prompt(label, default="").strip()
+        if not text:
+            return None
+        value = parse_positive_int(text)
+        if value is not None:
+            return value
+        _ui_warn("Enter a whole number greater than 0 (for example 12345).")
+
+
+def _ensure_collage_ceiling(store: PreferencesStore, tracker_key: str, tracker: TrackerConfig) -> int | None:
+    """The saved highest collage ID, asking only when needed. None = cancelled."""
+    record, warning = store.get_ceiling(tracker_key)
+    if warning:
+        _ui_warn(warning)
+    current = record.max_id if record else None
+    value = None
+    if current is not None:
+        if not store.needs_confirmation(tracker_key):
+            return current
+        if _ui_prompt_yesno(f"Your highest collage ID is {current}. Still correct?", default_yes=True):
+            value = current
+    if value is None:
+        value = _prompt_highest_collage_id(tracker, current=current) or current
+    if value is not None:
+        store.set_ceiling(tracker_key, value, confirm=value == current)
+    return value
+
+
+def _run_preferences(config: OatgrassConfig) -> None:
+    """Tools menu: every setting saved in preferences.json, with its value. Enter goes back."""
+    store = PreferencesStore(preferences_path_for(config))
+    while True:
+        try:
+            records = {key: store.get_ceiling(key)[0] for key in config.trackers}
+        except PreferencesError as exc:
+            _ui_error(str(exc))
+            _ui_prompt("Press Enter to continue", default="")
+            return
+        ids = [f"{config.trackers[key].name.upper()} {record.max_id if record else 'unset'}" for key, record in records.items()]
+        policy = store.get_candidate_policy()
+        name = next(label for _key, value, label, _what in _POLICY_CHOICES if value is policy)
+        enabled, hours = store.get_cache_settings()
+        console.print("\nPreferences:")
+        console.print(f"  [H] Highest collage ID, for Random collage: {', '.join(ids)}")
+        console.print(f"  [D] Default candidate policy: {name}")
+        console.print(f"  [C] Saved tracker answers are kept for {hours:g} hours{'' if enabled else ' (the cache is off)'}")
+        choice = _ui_prompt("Change which (Enter to go back)", default="").strip().upper()
+        if not choice:
+            return
+        if choice == "H":
+            _run_set_highest_collage_id(config)
+        elif choice == "D":
+            _run_set_candidate_policy(config)
+        elif choice == "C":
+            _run_set_cache_hours(config)
+        else:
+            _ui_warn(f"'{choice}' is not one of the choices. Type H, D or C, or press Enter to go back.")
+
+
+def _run_set_candidate_policy(config: OatgrassConfig) -> None:
+    """Preferences: what Enter chooses for the candidate policy in the menu."""
+    store = PreferencesStore(preferences_path_for(config))
+    current = store.get_candidate_policy()
+    chosen = _prompt_candidate_policy(current, "Default candidate policy, for searches started from the menu")
+    if chosen is current:
+        _ui_info("Unchanged.")
+        return
+    try:
+        store.set_candidate_policy(chosen)
+    except PreferencesError as exc:
+        _ui_error(str(exc))
+        return
+    name = next(label for _key, value, label, _what in _POLICY_CHOICES if value is chosen)
+    _ui_info(f"Saved: {name} is now the default. Each search still asks, and Enter picks it.")
+
+
+def _run_set_highest_collage_id(config: OatgrassConfig) -> None:
+    """Preferences: set the highest collage ID for a tracker."""
+    try:
+        tracker_key = _prompt_source_tracker_choice(config, _RANDOM_COLLAGE_SESSION.last_tracker_key)
+    except ValueError as exc:
+        _ui_warn(str(exc))
+        _ui_prompt("Press Enter to continue", default="")
+        return
+    tracker = config.trackers[tracker_key]
+    store = PreferencesStore(preferences_path_for(config))
+    try:
+        record, warning = store.get_ceiling(tracker_key)
+        if warning:
+            _ui_warn(warning)
+        _ui_info(f"{tracker.name.upper()} highest collage ID: {record.max_id if record else 'not set'}")
+        value = _prompt_highest_collage_id(tracker, current=record.max_id if record else None)
+        if value is None:
+            _ui_info("Unchanged.")
+        else:
+            store.set_ceiling(tracker_key, value)
+            _ui_info(f"Saved highest collage ID {value} for {tracker.name.upper()}.")
+    except PreferencesError as exc:
+        _ui_error(str(exc))
+    _ui_prompt("Press Enter to continue", default="")
+
+
+def _run_set_cache_hours(config: OatgrassConfig) -> None:
+    """Preferences: how long saved tracker answers are kept, for every session.
+
+    Saved in preferences.json; Oatgrass sessions running from the same folder
+    (including scans already under way) switch to it within a minute.
+    """
+    store = PreferencesStore(preferences_path_for(config))
+    enabled, hours = store.get_cache_settings()
+    _ui_info(f"Saved tracker answers are kept for {hours:g} hours." + ("" if enabled else " (The cache is off.)"))
+    text = _ui_prompt("Hours to keep them (blank to keep the current time)", default="").strip()
+    if not text:
+        _ui_info("Unchanged.")
+    else:
+        try:
+            value = float(text)
+            store.set_cache_settings(ttl_hours=value)
+        except ValueError:
+            _ui_warn(f"'{text}' is not a usable number of hours (more than 0, at most 720). Unchanged.")
+        except PreferencesError as exc:
+            _ui_error(str(exc))
+        else:
+            response_cache.refresh_ttl(force=True)
+            _ui_info(
+                f"Saved: {value:g} hours. Sessions already running from this folder switch to it "
+                f"within {TTL_RECHECK_SECONDS:g} seconds; new sessions start with it."
+            )
+    _ui_prompt("Press Enter to continue", default="")
+
+
+def _parse_category_numbers(text: str, table: dict[int, str]) -> set[int] | None:
+    chosen: set[int] = set()
+    for part in text.replace(",", " ").split():
+        if not part.isdigit() or int(part) not in table:
+            return None
+        chosen.add(int(part))
+    return chosen or None
+
+
+def _prompt_draw_filters(tracker_key: str) -> DrawFilters:
+    table = category_table(tracker_key)
+    category_ids: frozenset[int] | None = None
+    if table is None:
+        _ui_info("No built-in category list for this tracker, so the category filter is unavailable.")
+    else:
+        console.print("\nCategory filter (Artist collages hold artists, not albums, and are never drawn):")
+        console.print("  " + "   ".join(f"[{cid}] {name}" for cid, name in sorted(table.items())))
+        while True:
+            text = _ui_prompt("Categories (numbers separated by commas; Enter for any)", default="").strip()
+            if not text:
+                break
+            parsed = _parse_category_numbers(text, table)
+            if parsed is not None:
+                category_ids = frozenset(parsed)
+                break
+            _ui_warn("Use category numbers from the list, separated by commas.")
+    min_albums: int | None = None
+    while True:
+        text = _ui_prompt("Only collages with MORE than this many albums (Enter for any)", default="").strip()
+        if not text:
+            break
+        if text.isascii() and text.isdigit():
+            min_albums = int(text)
+            break
+        _ui_warn("Enter a whole number, or press Enter for no size filter.")
+    return DrawFilters(category_ids=category_ids, min_albums=min_albums)
+
+
+def _prompt_draw_mode() -> DrawMode:
+    console.print("\nDraw mode (newest to oldest):")
+    for mode in DrawMode:
+        suffix = "  (R also works; Enter picks this)" if mode is DrawMode.RANDOM else ""
+        console.print(f"  [{int(mode)}] {DRAW_MODE_LABELS[mode]}{suffix}")
+    text = _ui_prompt("Draw mode", default=str(int(DrawMode.RANDOM))).strip().upper()
+    if text == "R":
+        return DrawMode.RANDOM
+    if text.isascii() and text.isdigit() and int(text) in {int(m) for m in DrawMode}:
+        return DrawMode(int(text))
+    _ui_warn(f"'{text}' is not a draw mode; using Random.")
+    return DrawMode.RANDOM
+
+
+def _draw_blocking(tracker: TrackerConfig, drawer: CollageDrawer, mode: DrawMode, filters: DrawFilters, ceiling: int) -> DrawResult:
+    """One draw. Every lookup goes through the Gazelle client's shared pacing."""
+
+    # A Compact (abbrev) scan leaves behind a process-wide logger that hides
+    # pacing waits. A draw can wait about a minute per lookup on a budgeted
+    # tracker, so without this it would look hung. Always show the waits.
+    logger.get_logger().show_pacing_status = True
+
+    def _report(candidate: int, done: int | None, entry) -> None:
+        if entry.info is None:
+            outcome = f"no collage ({entry.miss_reason})"
+        else:
+            category = entry.info.category_name or "unknown category"
+            outcome = f"{entry.info.name or '(untitled)'} [{category}]"
+        step = "saved answer" if done is None else f"lookup {done}/{drawer.attempt_cap}"
+        _ui_info(f"  {step}: collage {candidate}: {outcome}")
+
+    async def _run() -> DrawResult:
+        adapter = GazelleServiceAdapter(tracker, timeout=20)
+        try:
+            return await drawer.draw(adapter, mode, filters, ceiling, on_lookup=_report)
+        finally:
+            await adapter.close()
+
+    return asyncio.run(_run())
+
+
+def _preview_collage(
+    config: OatgrassConfig, tracker_key: str, tracker: TrackerConfig, info, target_key: str | None = None
+) -> None:
+    table = category_table(tracker_key) or {}
+    try:
+        _, target = pick_target_tracker(config.trackers, tracker_key, target_key)
+        direction = f"{tracker.name.upper()} -> {target.name.upper()}"
+    except ValueError:
+        direction = tracker.name.upper()
+    category = info.category_name or table.get(info.category_id if info.category_id is not None else -1, "unknown")
+    console.print()
+    _ui_info(f"Direction: {direction}")
+    _ui_info(f"Collage:   {info.name or '(untitled)'}")
+    _ui_info(f"URL:       {collage_url(tracker.url, info.collage_id)}")
+    _ui_info(f"Category:  {category}")
+    _ui_info(f"Albums:    {'unknown' if info.album_count is None else info.album_count}")
+
+
+def _prompt_action(*actions: tuple[str, str]) -> str:
+    """One line of (key, name) choices. Returns the key; Enter means the first one."""
+    console.print("\n  " + "   ".join(f"[{key}] {name}" for key, name in actions))
+    label = ", ".join(name for _key, name in actions[:-1]) + f", or {actions[-1][1]}"
+    hints = [f"{key} ({name.lower()})" for key, name in actions]
+    while True:
+        text = _ui_prompt(label, default=actions[0][0]).strip().lower()
+        for key, name in actions:
+            if text in {key.lower(), name.lower()}:
+                return key
+        _ui_warn(f"Choose {', '.join(hints[:-1])} or {hints[-1]}.")
+
+
+def _run_random_collage_scan(
+    config: OatgrassConfig, url: str, options: GroupSearchOptions, target_key: str | None = None
+) -> ScanOutcome:
+    """Run the normal scan workflow on a URL and report how it ended."""
+    try:
+        result = _launch_group_search(config, url, None, options, target_key)
+    except KeyboardInterrupt:
+        _ui_warn("Scan interrupted.")
+        return ScanOutcome.CANCELED
+    except Exception as exc:
+        _ui_error(f"Scan failed: {exc}")
+        return ScanOutcome.FAILED
+    return result if isinstance(result, ScanOutcome) else ScanOutcome.FAILED
+
+
+def _confirm_and_clear_history(store: PreferencesStore, tracker_key: str, tracker: TrackerConfig) -> None:
+    if not _ui_prompt_yesno(
+        f"Clear skipped/completed history for {tracker.name.upper()}? (other trackers are kept)",
+        default_yes=False,
+    ):
+        return
+    try:
+        removed = store.clear_history(tracker_key)
+    except PreferencesError as exc:
+        _ui_error(str(exc))
+        return
+    _ui_info(f"Cleared {removed} entr{'y' if removed == 1 else 'ies'} for {tracker.name.upper()}.")
+
+
+def _save_outcome(store: PreferencesStore, tracker_key: str, collage_id: int, outcome: str, saved_text: str) -> bool:
+    """Record a skipped or completed collage. False if it could not be saved."""
+    try:
+        store.record_outcome(tracker_key, collage_id, outcome)
+    except PreferencesError as exc:
+        _ui_error(str(exc))
+        return False
+    _ui_info(saved_text)
+    return True
+
+
+def _run_random_collage(config: OatgrassConfig) -> None:
+    session = _RANDOM_COLLAGE_SESSION
+    if len(config.trackers) < 2:
+        _ui_warn("Random collage needs two configured trackers (a source and a target).")
+        _ui_prompt("Press Enter to continue", default="")
+        return
+    try:
+        tracker_key = _prompt_source_tracker_choice(config, session.last_tracker_key)
+    except ValueError as exc:
+        _ui_warn(str(exc))
+        _ui_prompt("Press Enter to continue", default="")
+        return
+    session.last_tracker_key = tracker_key
+    tracker = config.trackers[tracker_key]
+    store = PreferencesStore(preferences_path_for(config))
+    try:
+        ceiling = _ensure_collage_ceiling(store, tracker_key, tracker)
+        if ceiling is None:
+            return
+        handled = len(store.handled_ids(tracker_key))
+        drawer = session.drawers.get(tracker_key)
+        if drawer is None or drawer.base_url != tracker.url:  # Verify can change the url
+            drawer = session.drawers[tracker_key] = CollageDrawer(tracker_key=tracker_key, store=store, base_url=tracker.url)
+            drawer.load_notes(ceiling)
+        if handled:
+            _ui_info(f"{handled} collage(s) already skipped or completed on {tracker.name.upper()} will not be offered.")
+            if _ui_prompt(f"Press Enter to continue, or C to clear {tracker.name.upper()} history", default="").strip().lower() == "c":
+                _confirm_and_clear_history(store, tracker_key, tracker)
+    except PreferencesError as exc:
+        _ui_error(str(exc))
+        _ui_prompt("Press Enter to continue", default="")
+        return
+
+    target_key = _prompt_target_tracker(config, tracker_key)
+    filters = _prompt_draw_filters(tracker_key)
+    mode = _prompt_draw_mode()
+    _random_collage_loop(config, session, store, drawer, tracker_key, tracker, mode, filters, ceiling, target_key)
+
+
+def _random_collage_loop(
+    config: OatgrassConfig,
+    session: RandomCollageSession,
+    store: PreferencesStore,
+    drawer: CollageDrawer,
+    tracker_key: str,
+    tracker: TrackerConfig,
+    mode: DrawMode,
+    filters: DrawFilters,
+    ceiling: int,
+    target_key: str | None = None,
+) -> None:
+    table = category_table(tracker_key)
+    name = tracker.name.upper()
+    while True:
+        try:
+            record, _warning = store.get_ceiling(tracker_key)
+            if record is not None:
+                ceiling = max(ceiling, record.max_id)  # a scan may have raised it
+            _ui_info(f"Drawing from {name} (up to {drawer.attempt_cap} lookups; Oatgrass waits between them to stay inside the API limits, so this can take a while)...")
+            result = _draw_blocking(tracker, drawer, mode, filters, ceiling)
+        except KeyboardInterrupt:
+            _ui_info("Draw canceled.")
+            return
+        except PreferencesError as exc:
+            _ui_error(str(exc))
+            _ui_prompt("Press Enter to continue", default="")
+            return
+        except Exception as exc:
+            _ui_error(f"Lookup failed: {exc}")
+            if _ui_prompt_yesno("Try again?", default_yes=True):
+                continue
+            return
+
+        ceiling = result.ceiling
+        if result.raised_ceiling:
+            _ui_info(f"Saved highest collage ID raised to {ceiling}.")
+        if result.ceiling_warning:
+            _ui_warn(
+                f"{MISS_STREAK} lookups in a row found no collage. The saved highest collage ID ({ceiling}) "
+                "may be too high; change it under Tools > Preferences."
+            )
+        if result.skipped_unknown_size:
+            _ui_info(f"{result.skipped_unknown_size} collage(s) skipped: size could not be determined.")
+
+        if result.info is not None:
+            info = result.info
+            _preview_collage(config, tracker_key, tracker, info, target_key)
+            action = _prompt_action(("S", "Scan"), ("K", "Skip"), ("C", "Cancel"))
+            if action == "C":
+                return
+            if action == "K":
+                skipped_text = "Skipped; this collage will not be offered again."
+                if not _save_outcome(store, tracker_key, info.collage_id, OUTCOME_SKIPPED, skipped_text):
+                    return
+                continue
+            if session.scan_options is None:
+                session.scan_options = _prompt_group_search_options(config)
+            url = collage_url(tracker.url, info.collage_id)
+            _ui_info(f"Scanning {url}")
+            outcome = _run_random_collage_scan(config, url, session.scan_options, target_key)
+            if outcome is ScanOutcome.COMPLETED:
+                completed_text = "Scan complete; this collage will not be offered again."
+                if not _save_outcome(store, tracker_key, info.collage_id, OUTCOME_COMPLETED, completed_text):
+                    return
+            else:
+                _ui_warn(f"Scan {outcome.value}; this collage stays eligible.")
+            if not _ui_prompt_yesno("Draw another collage?", default_yes=True):
+                return
+            continue
+
+        _ui_info(f"{result.reason} Active filters: {filters.describe(table)}.")
+        action = _prompt_action(("K", "Keep looking"), ("H", "Clear history"), ("C", "Cancel"))
+        if action == "C":
+            return
+        if action == "H":
+            _confirm_and_clear_history(store, tracker_key, tracker)
 
 
 def _display_profile_search_result(
@@ -819,27 +1427,24 @@ def _show_profile_search_estimate(
     source_tracker_key: str,
     list_type: ListType,
     entry_count: int,
+    target_key: str | None = None,
 ) -> None:
     per_row_calls = PROFILE_SEARCH_BEST_CASE_CALLS_PER_ROW
+    per_call_seconds = get_effective_interval(GAZELLE_MIN_INTERVAL_SECONDS)
     try:
-        from .profile.profile_search import _pick_opposite_tracker
-
-        source_key, _ = resolve_profile_tracker(config, source_tracker_key)
-        _, target_tracker = _pick_opposite_tracker(config.trackers, source_key)
+        source_key, source_tracker = resolve_profile_tracker(config, source_tracker_key)
+        _, target_tracker = pick_target_tracker(config.trackers, source_key, target_key)
+        # The slower tracker sets the pace.
+        slowest = max(
+            resolve_tracker_profile(t.name).pacing.min_interval for t in (source_tracker, target_tracker)
+        )
+        per_call_seconds = get_effective_interval(max(GAZELLE_MIN_INTERVAL_SECONDS, slowest))
         # RED target requires one additional group-detail call in the current flow.
-        if target_tracker.name.lower() == "red":
+        if behaves_as(target_tracker.name) == "red":
             per_row_calls += 1
     except Exception:
         pass
 
-    _show_duration_estimate(
-        entry_count=entry_count,
-        per_row_calls=per_row_calls,
-        per_call_seconds=get_effective_interval(GAZELLE_MIN_INTERVAL_SECONDS),
-    )
-
-
-def _show_duration_estimate(*, entry_count: int, per_row_calls: int, per_call_seconds: float) -> None:
     best_case_seconds = entry_count * per_row_calls * per_call_seconds
     if best_case_seconds < 60:
         return
@@ -868,10 +1473,64 @@ def _help_header() -> str:
     return f"OATGRASS v{__version__} - Find candidates for cross-uploading"
 
 
-def show_help(parser: argparse.ArgumentParser) -> None:
+COMMANDS: tuple[tuple[str, str], ...] = (
+    ("(none)", "Open the menu"),
+    ("scan URL_OR_ID", "Search a collage, artist or album for cross-upload candidates"),
+    ("forage FILE", "Look up a list of albums on your trackers"),
+    ("verify", "Check your API keys"),
+    ("pacing [pause|resume|reset]", "Show shared rate limiting, or change it; pause and resume all calls"),
+)
+
+
+def show_help(parser: argparse.ArgumentParser, command: str | None = None) -> None:
     print(_help_header())
     print()
     parser.print_help()
+    if command is not None:
+        return
+    print()
+    print("commands:")
+    for name, text in COMMANDS:
+        print(f"  {name:<22} {text}")
+    print()
+    print("Run 'oatgrass COMMAND --help' for a command's own options. Options may come before or after the command.")
+    print("Older forms still work: 'oatgrass URL_OR_ID' scans, 'oatgrass --verify' verifies.")
+
+
+def _resolve_depth_effort_from_flags(args: argparse.Namespace) -> tuple[Depth, Effort, float | None]:
+    """Depth, effort and time limit from the command line.
+
+    The newer --depth / --effort win; the older flags (--search-groups,
+    --no-fallback, --no-discogs) map onto the same control. Raises ValueError
+    with a message for the user when flags conflict or a value is unknown.
+    """
+    if args.search_editions and args.search_groups:
+        raise ValueError("Cannot use both --search-editions and --search-groups")
+    depth, legacy_effort = from_legacy_flags(
+        search_groups=args.search_groups,
+        no_fallback=args.no_fallback,
+        no_discogs=args.no_discogs,
+    )
+    if args.depth is not None:
+        parsed = parse_depth(args.depth)
+        if parsed is None:
+            raise ValueError(f"--depth must be groups, media, editions or all (got '{args.depth}')")
+        if args.search_groups and parsed is not Depth.GROUPS:
+            raise ValueError("--search-groups conflicts with --depth " + parsed.value)
+        if args.search_editions and parsed is not Depth.EDITIONS:
+            raise ValueError("--search-editions conflicts with --depth " + parsed.value)
+        depth = parsed
+    effort = legacy_effort
+    if args.effort is not None:
+        parsed_effort = parse_effort(args.effort)
+        if parsed_effort is None:
+            raise ValueError(f"--effort must be quick, standard or thorough (got '{args.effort}')")
+        if (args.no_fallback or args.no_discogs) and parsed_effort is not legacy_effort:
+            raise ValueError("--no-fallback / --no-discogs conflict with --effort " + parsed_effort.value)
+        effort = parsed_effort
+    if args.max_minutes is not None and not (0 < args.max_minutes < float("inf")):
+        raise ValueError("--max-minutes must be a number greater than 0")
+    return depth, effort, args.max_minutes
 
 
 def _resolve_cli_output_modes(args: argparse.Namespace) -> tuple[bool, bool]:
@@ -889,132 +1548,295 @@ def _resolve_cli_output_modes(args: argparse.Namespace) -> tuple[bool, bool]:
     as its own parameter through every downstream function was dead weight,
     so it has been removed from the whole call chain, not just from here.
     """
-    debug = bool(getattr(args, "debug", False))
-    compact = bool(getattr(args, "quiet", False))
-
-    if debug and compact:
+    if args.debug and args.quiet:
         raise ValueError("Cannot combine output modes; choose one of --debug or -q/--quiet")
-    return compact, debug
+    return args.quiet, args.debug
 
 
-def main():
-    """Entry point"""
-    _reset_cli_session_timer()
-    parser = argparse.ArgumentParser(
-        prog="oatgrass",
-        usage=(
-            "oatgrass [-h] [--verify] [-c PATH] [-o DIR] [--slow [N]] "
-            "[--version] "
-            "[--search-editions|--search-groups] [--no-discogs] [--no-fallback] [--perfect|--perfecter] "
-            "[--debug | -q] [url_or_id]"
+def _build_parser(command: str | None) -> argparse.ArgumentParser:
+    """The parser for ``oatgrass scan``, ``oatgrass verify``, or plain ``oatgrass``.
+
+    Plain ``oatgrass`` still takes every scan option and ``--verify`` so the
+    older forms keep working, but its help shows only the shared options:
+    each command's own options are under ``oatgrass COMMAND --help``.
+    """
+    top = command is None
+    hidden = argparse.SUPPRESS
+    usages = {
+        None: "oatgrass [COMMAND] [-h] [--version] [-c PATH] [--fresh] [--slow [T]] [--unseen N] [--priority]",
+        "scan": (
+            "oatgrass scan [-h] [-c PATH] [-o DIR] [--from TRACKER] [--to TRACKER] [--fresh] [--slow [T]] [--unseen N] [--priority] "
+            "[--depth LEVEL] [--effort LEVEL] [--max-minutes N] [--perfect|--perfecter] "
+            "[--debug | -q] (URL_OR_ID | --artist NAME)"
         ),
+        "verify": "oatgrass verify [-h] [-c PATH] [--slow [T]] [--unseen N] [--priority]",
+    }
+    parser = argparse.ArgumentParser(
+        prog="oatgrass" if top else f"oatgrass {command}",
+        usage=usages[command],
         add_help=False,
         formatter_class=lambda prog: argparse.HelpFormatter(prog, max_help_position=25),
     )
-    general = parser.add_argument_group("general options")
+    # What main() reads for every command, for the commands that don't take the option
+    parser.set_defaults(
+        version=False, verify=command == "verify", fresh=False, artist=None, source=None, url_or_id=None
+    )
+    general = parser.add_argument_group("options" if top else f"{command} options")
     general.add_argument("-h", "--help", action="store_true", help="Show help")
-    general.add_argument("--version", action="store_true", help="Show version and exit")
-    general.add_argument("--verify", action="store_true", help="Verify keys and exit")
+    if top:
+        general.add_argument("--version", action="store_true", help="Show version and exit")
+        general.add_argument("--verify", action="store_true", help=hidden)
     general.add_argument("-c", "--config", metavar="PATH", help="Path to config.toml (file or directory)")
-    general.add_argument("-o", "--output", metavar="DIR", help="Output directory for run logs (default: ./output)")
+    if command != "verify":
+        general.add_argument(
+            "-o", "--output", metavar="DIR",
+            help=hidden if top else "Output directory for run logs (default: ./output)",
+        )
+        general.add_argument(
+            "--fresh",
+            action="store_true",
+            help="Ignore saved answers and ask the trackers again (new answers are still saved)",
+        )
     general.add_argument(
         "--slow",
         nargs="?",
         type=int,
         const=2,
-        metavar="N",
-        help="Slow API pacing for N concurrent oatgrass runs (bare --slow implies N=2)",
+        metavar="T",
+        help="Leave room for other tools: T is how many share this account, this run included (bare --slow means 2)",
     )
+    general.add_argument(
+        "--unseen",
+        type=int,
+        metavar="N",
+        help="How many of them don't share Oatgrass's rate limiting (default: all but this run)",
+    )
+    general.add_argument(
+        "--priority",
+        action="store_true",
+        help="Go ahead of other runs' calls, except those that have waited over a minute",
+    )
+    if command == "verify":
+        return parser
 
-    search_behavior = parser.add_argument_group("search behavior")
-    search_behavior.add_argument("--search-editions", action="store_true", help="Search at edition level (default)")
-    search_behavior.add_argument("--search-groups", action="store_true", help="Search at group level (ignore editions)")
-    search_behavior.add_argument("--no-discogs", action="store_true", help="Disable Discogs artist name variation (disable tier 5)")
-    search_behavior.add_argument("--no-fallback", action="store_true", help="No fallback tiers, exact match only (disable tiers 2-5)")
+    def scan_help(text: str) -> str:
+        return hidden if top else text
+
+    search_behavior = parser.add_argument_group("search behavior") if not top else parser
+    search_behavior.add_argument(
+        "--artist",
+        metavar="NAME",
+        help=scan_help("Scan the albums of this artist, spelled as on the tracker, in place of URL_OR_ID"),
+    )
+    search_behavior.add_argument(
+        "--from",
+        dest="source",
+        metavar="TRACKER",
+        help=scan_help("Tracker that --artist or an ID is on, such as ops (default: RED)"),
+    )
+    search_behavior.add_argument(
+        "--to",
+        metavar="TRACKER",
+        help=scan_help("Tracker to compare with: candidates are what this tracker lacks (default: OPS for RED, RED for OPS)"),
+    )
+    search_behavior.add_argument(
+        "--depth",
+        metavar="LEVEL",
+        help=scan_help("How deep to look: groups, media, editions (default) or all (adds encoding gaps)"),
+    )
+    search_behavior.add_argument(
+        "--effort",
+        metavar="LEVEL",
+        help=scan_help("How hard to search: quick, standard or thorough (default; adds Discogs name variations)"),
+    )
+    search_behavior.add_argument(
+        "--max-minutes",
+        metavar="N",
+        type=float,
+        help=scan_help(
+            "Stop starting new albums after N minutes (counted from the start, loading included; "
+            "an album already under way finishes); rerun to continue"
+        ),
+    )
+    # Older spellings, still accepted
+    for older in ("--search-editions", "--search-groups", "--no-discogs", "--no-fallback"):
+        search_behavior.add_argument(older, action="store_true", help=hidden)
     search_behavior.add_argument(
         "--perfect",
         action="store_true",
-        help="Perfect policy: FLAC-only quality scoring (+20/-20)",
+        help=scan_help("List FLAC candidates only (no MP3 or AAC): better rips move up, weaker ones down"),
     )
     search_behavior.add_argument(
         "--perfecter",
         action="store_true",
-        help="Perfecter policy: stricter media/encoding filtering plus quality scoring",
+        help=scan_help("Like --perfect, but only FLAC from CD or vinyl (no WEB)"),
     )
 
-    output_mode = parser.add_argument_group("output mode (choose one; default is normal)")
-    output_mode.add_argument("-q", "--quiet", action="store_true", help="Compact output: one line per entry")
-    output_mode.add_argument("-d", "--debug", action="store_true", help="Debug output: API calls, JSON responses, timestamps")
-    parser.add_argument('url_or_id', nargs='?', help='Collage URL, group URL, or group ID')
+    output_mode = parser.add_argument_group("output mode (choose one; default is normal)") if not top else parser
+    output_mode.add_argument("-q", "--quiet", action="store_true", help=scan_help("Compact output: one line per entry"))
+    output_mode.add_argument(
+        "-d", "--debug", action="store_true", help=scan_help("Debug output: API calls, JSON responses, timestamps")
+    )
+    parser.add_argument(
+        "url_or_id",
+        nargs="?",
+        metavar="URL_OR_ID",
+        help=hidden if top else "Collage, artist or album URL, or an album (group) ID (read from RED; for another tracker, add --from)",
+    )
+    return parser
+
+
+# Options that take a value, so the word after them is never the command.
+_OPTIONS_WITH_VALUE = ("-c", "--config", "-o", "--output", "--slow", "--unseen", "--depth", "--effort", "--max-minutes", "--to", "--from", "--artist")
+
+
+def command_first(argv: list[str]) -> list[str]:
+    """Move the command word to the front, so options may come before it.
+
+    ``oatgrass --slow 3 scan URL`` becomes ``oatgrass scan --slow 3 URL``. The
+    first plain word decides: a command word moves; anything else (the older
+    ``oatgrass URL_OR_ID`` form) leaves the line as it is. Expects a bare
+    ``--slow`` already given its value (see normalize_slow_argv).
+    """
+    skip = False
+    for i, token in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if token in _OPTIONS_WITH_VALUE:
+            skip = True
+            continue
+        if token.startswith("-"):
+            continue
+        if token in COMMAND_WORDS and i > 0:
+            return [token, *argv[:i], *argv[i + 1:]]
+        return argv
+    return argv
+
+
+def _exit_on_signal(signum, _frame) -> None:
+    """Turn kill/hangup into a normal exit, so this run leaves the shared pacing
+    state at once instead of being counted as live for up to 30 minutes."""
+    raise SystemExit(128 + signum)
+
+
+# What to write instead of a character that the output's encoding lacks. Anything else becomes "?".
+_PLAIN_CHARACTERS = {"→": "->", "✓": "+", "✗": "x", "└": "`", "≥": ">=", "≤": "<="}
+
+
+def _plain_characters(error: UnicodeError) -> tuple[str, int]:
+    missing = error.object[error.start:error.end]
+    return "".join(_PLAIN_CHARACTERS.get(char, "?") for char in missing), error.end
+
+
+def _make_output_safe() -> None:
+    """Keep a file or pipe with a small encoding (cp1252 on Windows) from ending the run.
+
+    A UTF output is left alone. Elsewhere only the characters it lacks are replaced.
+    """
+    codecs.register_error("oatgrass", _plain_characters)
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower()
+        if not encoding.startswith("utf") and hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="oatgrass")
+
+
+def main():
+    """Entry point"""
+    import signal
+
+    _make_output_safe()
+
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _exit_on_signal)
 
     try:
+        argv = command_first(normalize_slow_argv(sys.argv[1:]))
+    except ValueError as exc:
+        _exit_with_error(str(exc), 2)
+    if argv and argv[0] == "forage":
+        # Subcommand: everything after "forage" is forage's own command line.
+        # A collage URL or bare ID is never the word "forage", so nothing clashes.
+        from .forage.cli import main as forage_main
+
+        forage_main(argv[1:], prog="oatgrass forage")
+        return
+    if argv and argv[0] == "pacing":
+        from .pacing_cli import main as pacing_main
+
+        sys.exit(pacing_main(argv[1:], prog="oatgrass pacing"))
+    _reset_cli_session_timer()
+    command = argv[0] if argv and argv[0] in ("scan", "verify") else None
+    parser = _build_parser(command)
+    try:
         set_slow_mode_concurrent_runs(None)
-        args = parser.parse_args()
+        args = parser.parse_args(argv[1:] if command else argv)
         if args.help:
-            show_help(parser)
+            show_help(parser, command)
             sys.exit(0)
+        if args.artist is not None and (args.url_or_id or not args.artist.strip()):
+            _exit_with_error("Give --artist one name, and no URL or ID with it.", 2)
+        if command == "scan" and not args.url_or_id and args.artist is None:
+            _exit_with_error("scan needs a collage, artist or album URL, a group ID, or --artist NAME.", 2)
+        if args.source and args.artist is None and not (args.url_or_id or "").isdigit():
+            _exit_with_error("--from goes with --artist or an ID. A URL already says which tracker it is on.", 2)
+        if command is None and args.url_or_id and not (
+            args.url_or_id.startswith(("http://", "https://")) or args.url_or_id.isdigit()
+        ):
+            # The old "oatgrass URL_OR_ID" form: a word that is neither is a mistyped command.
+            _exit_with_error(f"Unknown command: {args.url_or_id}. Commands: {', '.join(COMMAND_WORDS)} (see oatgrass --help).", 2)
         if args.version:
             print(_help_header())
             sys.exit(0)
-        if args.slow is not None and args.slow < 2:
-            _ui_error("--slow requires an integer >= 2")
-            sys.exit(1)
-        set_slow_mode_concurrent_runs(args.slow)
-        print(f"Welcome to Oatgrass {__version__}")
-
-        def resolve_config_path(args_config: Optional[str]) -> Path:
-            if args_config:
-                p = Path(args_config).expanduser()
-                if p.is_dir():
-                    p = p / "config.toml"
-                return p
-
-            cwd_candidate = Path.cwd() / "config.toml"
-            if cwd_candidate.exists():
-                return cwd_candidate
-
-            repo_root = Path(__file__).resolve().parent.parent
-            root_candidate = repo_root / "config.toml"
-            if root_candidate.exists() and (
-                (repo_root / ".git").exists() or (repo_root / "pyproject.toml").exists()
-            ):
-                return root_candidate
-            return cwd_candidate
+        try:
+            set_slow_mode_concurrent_runs(args.slow, args.unseen)
+            set_high_priority(args.priority)
+        except ValueError as exc:
+            _exit_with_error(str(exc), 1)
 
         config_path = resolve_config_path(args.config)
         config = load_config(config_path)
-        _emit_scipy_startup_warning_once()
-        
-        if args.url_or_id:
+        set_budget_min_interval(getattr(getattr(config, "advanced", None), "budget_min_interval_seconds", None))
+        configure_from_settings(config, fresh=args.fresh)
+
+        if args.url_or_id or args.artist is not None:
+            source_key = None
             try:
+                if args.source or args.artist is not None:
+                    source_key = resolve_source_key(config.trackers, args.source)
+                if args.artist is not None:
+                    args.url_or_id = artist_name_url(config.trackers[source_key], args.artist)
+                check_scan_target(config.trackers, args.url_or_id, source_key, args.to)
                 abbrev, debug = _resolve_cli_output_modes(args)
+                depth, effort, max_minutes = _resolve_depth_effort_from_flags(args)
             except ValueError as exc:
-                _ui_error(str(exc))
-                sys.exit(1)
-            if args.search_editions and args.search_groups:
-                _ui_error("Cannot use both --search-editions and --search-groups")
-                sys.exit(1)
-            
+                _exit_with_error(str(exc), 1)
+
             output_dir = Path(args.output).expanduser() if args.output else Path("output")
-            basic_mode = args.search_groups
-            if not basic_mode and not _has_scipy():
-                basic_mode = True
+            strict, basic_mode, no_discogs = search_flags(
+                depth, effort, has_discogs_key=bool(getattr(getattr(config, "api_keys", None), "discogs_key", ""))
+            )
             candidate_policy = _resolve_candidate_policy_from_flags(args)
             
-            asyncio.run(
+            outcome = asyncio.run(
                 run_group_search_workflow(
                     config,
                     args.url_or_id,
-                    strict=args.no_fallback,
+                    tracker_key=source_key,
+                    strict=strict,
                     abbrev=abbrev,
                     debug=debug,
                     basic=basic_mode,
-                    no_discogs=args.no_discogs,
+                    no_discogs=no_discogs,
                     candidate_policy=candidate_policy,
                     output_dir=output_dir,
+                    depth=depth,
+                    max_minutes=max_minutes,
+                    target_key=args.to,
                 )
             )
-            sys.exit(0)
+            sys.exit(1 if outcome == ScanOutcome.FAILED else 0)
 
         if args.verify:
             _emit_slow_mode_info_once()
@@ -1027,10 +1849,13 @@ def main():
             sys.exit(0)
     except KeyboardInterrupt:
         _ui_goodbye_with_elapsed()
+        sys.exit(130)
+    except EOFError:  # end of input, not an interrupt
+        _ui_goodbye_with_elapsed()
         sys.exit(0)
     except Exception as e:
         if _is_internal_defect(e):
-            traceback.print_exc(file=sys.stderr)
+            print(redact(traceback.format_exc()), file=sys.stderr)
             # Also append to the current run's log file if one is still open
             # (an exception raised outside a workflow's own try/finally, e.g.
             # during menu navigation, may not have closed it yet); otherwise
@@ -1040,7 +1865,7 @@ def main():
             file_handle = getattr(logger.get_logger(), "_file_handle", None)
             if file_handle is not None:
                 try:
-                    file_handle.write(traceback.format_exc() + "\n")
+                    file_handle.write(redact(traceback.format_exc()) + "\n")
                     file_handle.flush()
                 except OSError:
                     pass

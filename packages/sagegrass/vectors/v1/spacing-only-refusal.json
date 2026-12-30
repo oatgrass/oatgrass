@@ -1,0 +1,54 @@
+{
+  "protocol": "1.0",
+  "about": "A service with spacing alone uses a ten-second fallback window when a refusal gives no Retry-After.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "custom",
+        "domain": "custom.example"
+      },
+      "limits": {
+        "spacing": 2.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "custom",
+        "domain": "custom.example"
+      },
+      "action": "search",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "expect": 11.0
+    },
+    {
+      "at": 112,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "custom",
+        "domain": "custom.example"
+      },
+      "action": "search",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

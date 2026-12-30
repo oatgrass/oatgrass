@@ -1,0 +1,138 @@
+{
+  "protocol": "1.0",
+  "about": "First come, first served. The order of asking again doesn't matter, only the first time each asked.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "a1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.1,
+      "client": "a",
+      "do": "ask",
+      "attempt": "a2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 1.9
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 3.8
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "a2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 103.9,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 104,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "protocol": "1.0",
+  "about": "After the last OPS session leaves, another service's session notices a missing report. OPS pauses for its full 120-second window plus one second from detection.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_length, window_ends) VALUES ('ops', 'ops.example', 50000, 60000, 1, 120, 200)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "attempt": "1",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "leave"
+    },
+    {
+      "at": 160,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2,
+        "requests": 10,
+        "seconds": 10
+      }
+    },
+    {
+      "at": 160,
+      "client": "b",
+      "do": "ask",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "attempt": "2",
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "service": "ops",
+        "pause_reason": "no_reply",
+        "pause_until": 281
+      }
+    ]
+  }
+}

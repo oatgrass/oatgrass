@@ -1,5 +1,5 @@
 [api_keys]
-discogs_key = ""     # your key here (optional, for Tier 5 artist name variation fallback)
+discogs_key = ""     # optional: lets Oatgrass try Discogs artist name variations
 
 [trackers.red]
 name = "RED"
@@ -10,3 +10,10 @@ api_key = ""
 name = "OPS"
 url = "https://oxxxxxx.xxxxxxx"   # type the ops url here
 api_key = ""
+
+[advanced]
+# Seconds between calls on a site that uses a cost budget (OPS).
+# Other sites ignore this. Leave it out for the default, 2.05. OPS asks for at
+# most five requests in ten seconds, so a lower number is not accepted.
+# All sessions share this gap: two sessions each get about half the speed.
+# budget_min_interval_seconds = 2.05

@@ -1,0 +1,180 @@
+{
+  "protocol": "1.0",
+  "about": "The budget would pay for ten calls of 100 units a second. The calls are still 2.05 s apart, because the spacing doesn't depend on the budget. The user's sharing setting (one of two tools is outside) lengthens the spacing to 4.1 s and lowers the limit of 5 calls in 10 seconds to 2, although the budget is known.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.1,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59900,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 1.05,
+        "balance": 59900
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 0.05
+      }
+    },
+    {
+      "at": 102.05,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59800,
+        "ttl": 58,
+        "total": 2
+      }
+    },
+    {
+      "at": 102.3,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "total": 2,
+      "unseen": 1,
+      "expect": [
+        2,
+        1,
+        false
+      ]
+    },
+    {
+      "at": 104.1,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 6.0
+      }
+    },
+    {
+      "at": 110.0,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 0.1
+      }
+    },
+    {
+      "at": 110.1,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

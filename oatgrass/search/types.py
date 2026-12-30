@@ -3,17 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
-
-
-@dataclass
-class GazelleSearchResult:
-    """Minimal Gazelle result used by the search coordinator."""
-
-    group_id: int
-    title: str
-    site_name: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+from typing import List, Optional
 
 
 @dataclass
@@ -36,7 +26,6 @@ class TorrentInfo:
     trumpable: Optional[bool] = None
     trumpable_reasons: List[str] = field(default_factory=list)
     description: Optional[str] = None
-    file_list: Optional[str] = None
 
 
 @dataclass

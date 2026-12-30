@@ -1,0 +1,116 @@
+{
+  "protocol": "1.0",
+  "about": "A refused call is charged like any other, so a refusal never raises the stored balance within a window, however often it is reported. Its reply shows more than the stored balance, because the service hasn't yet charged a call that is on its way.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 105,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "refused",
+      "info": {
+        "balance": 45000,
+        "ttl": 56,
+        "total": 2
+      },
+      "retry_after": 5,
+      "expect": 6.0
+    },
+    {
+      "at": 105,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "refused",
+      "info": {
+        "balance": 45000,
+        "ttl": 56,
+        "total": 2
+      },
+      "retry_after": 5,
+      "expect": 6.0
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "balance": 30000,
+        "capacity": 60000
+      }
+    ]
+  }
+}

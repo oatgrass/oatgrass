@@ -1,0 +1,174 @@
+{
+  "protocol": "1.0",
+  "about": "After an hour the list is fetched again, at its last known price. If that fails, the old one stays in use.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "cost": 1000,
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000,
+        "index": 20000
+      }
+    },
+    {
+      "at": 3700,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 3700,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 10000
+      }
+    },
+    {
+      "at": 3700.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 3701,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 3701.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 3701.5,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-3",
+      "answered": true
+    },
+    {
+      "at": 3702,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 10000
+      }
+    }
+  ],
+  "rows": {
+    "cost_lists": [
+      {
+        "failures": 1,
+        "expires": 3700.5
+      }
+    ],
+    "budgets": [
+      {
+        "balance": 39000
+      }
+    ]
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "protocol": "1.0",
+  "about": "The service didn't accept the login of the script that asked for the list. That isn't counted as a bad list, however often it happens, and another session may ask at once.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "bad key",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "bad key",
+      "do": "next",
+      "attempt": "0",
+      "list_attempt": "list-0",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "bad key",
+      "do": "report",
+      "attempt": "list-0",
+      "outcome": "accepted",
+      "info": {
+        "balance": 60000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "bad key",
+      "do": "costs_failed",
+      "attempt": "list-0",
+      "answered": true,
+      "login_refused": true
+    },
+    {
+      "at": 102,
+      "client": "bad key",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 102.2,
+      "client": "bad key",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 60000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 102.2,
+      "client": "bad key",
+      "do": "costs_failed",
+      "attempt": "list-1",
+      "answered": true,
+      "login_refused": true
+    },
+    {
+      "at": 104,
+      "client": "bad key",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 104.2,
+      "client": "bad key",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 60000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 104.2,
+      "client": "bad key",
+      "do": "costs_failed",
+      "attempt": "list-2",
+      "answered": true,
+      "login_refused": true
+    },
+    {
+      "at": 106,
+      "client": "b",
+      "do": "next",
+      "attempt": "good",
+      "list_attempt": "list-good",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    }
+  ],
+  "rows": {
+    "cost_lists": [
+      {
+        "failures": 0,
+        "ask_after": null,
+        "fetch_attempt": "list-good"
+      }
+    ],
+    "budgets": [
+      {
+        "balance": null,
+        "capacity": null
+      }
+    ]
+  }
+}

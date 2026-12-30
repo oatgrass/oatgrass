@@ -45,21 +45,45 @@ def emit_result_duplicate(message: str, indent: int = 0) -> None:
     logger.get_logger().result_duplicate(_plain(message), indent=indent)
 
 
+def emit_result_filtered(message: str, indent: int = 0) -> None:
+    logger.get_logger().result_filtered(_plain(message), indent=indent)
+
+
 def emit_progress(message: str, indent: int = 0) -> None:
     logger.get_logger().progress(_plain(message), indent=indent)
 
 
-def format_task_context_line(
+def format_group_pair(
     source_tracker_name: str,
-    source_gid: int | str,
+    source_gid: int | str | None,
     target_tracker_name: str,
     target_gid: int | None,
+    *, searched: bool = True,
 ) -> str:
-    target_label = target_gid if target_gid is not None else "not found"
-    return (
-        f"Source: {source_tracker_name.upper()} album #{source_gid}, "
-        f"Target: {target_tracker_name.upper()} album #{target_label}"
-    )
+    """``RED group 104288 → OPS group 676698`` (or ``→ OPS: not found``): one form for both modes."""
+    source = f"{source_tracker_name.upper()} group {source_gid if source_gid is not None else '?'}"
+    if target_gid is None:
+        result = "not found" if searched else "not searched"
+        return f"{source} → {target_tracker_name.upper()}: {result}"
+    return f"{source} → {target_tracker_name.upper()} group {target_gid}"
+
+
+def format_album_label(artist: str | None, album: str | None, year: object = None) -> str:
+    """``Artist — Album (1988)`` for the log, in full; "" when nothing is known."""
+    artist_text = " ".join(str(artist or "").split())
+    album_text = " ".join(str(album or "").split())
+    text = f"{artist_text} — {album_text}" if artist_text and album_text else artist_text or album_text
+    if text and year not in (None, "", 0):
+        text = f"{text} ({year})"
+    return text
+
+
+def format_task_line(idx: int, total: int, timing_phrase: str, item: str = "") -> str:
+    """``[Task 20 of 1566] Artist — Album (1988) · 3:19 elapsed · ~4h left (ETA 17:38)``."""
+    head = f"[Task {idx} of {total}]"
+    if item:
+        head = f"{head} {item}"
+    return f"{head} · {timing_phrase}"
 
 
 def format_size(size: int | None) -> str:
@@ -76,6 +100,28 @@ def display_value(label: str, value: str) -> str:
     return f"{label.ljust(target_col)}{value.rjust(value_width)}"
 
 
+def format_compact_candidates(
+    idx: int,
+    total: int,
+    timing_phrase: str,
+    source_tracker: TrackerConfig,
+    source_gid: int | None,
+    opposite_tracker: TrackerConfig,
+    target_gid: int | None,
+    candidates: list[tuple],
+    item: str = "",
+) -> str:
+    """One compact line announcing the upload candidates found for an entry.
+
+    ``[Task 61 of 274] Artist — Album (1999) · 16:30 elapsed · ~58m left (ETA 11:43) ·
+    RED group 1334269 → OPS group 612878 · 1 candidate: URL (priority 30)``
+    """
+    pair = format_group_pair(source_tracker.name, source_gid, opposite_tracker.name, target_gid)
+    noun = "candidate" if len(candidates) == 1 else "candidates"
+    listing = ", ".join(f"{url} (priority {priority})" for url, priority, *_ in candidates)
+    return f"{format_task_line(idx, total, timing_phrase, item)} · {pair} · {len(candidates)} {noun}: {listing}"
+
+
 def format_compact_result(
     idx: int,
     total: int,
@@ -88,41 +134,26 @@ def format_compact_result(
     target_max: int | None,
     tier_used: int = 1,
     cross_upload_url: str | None = None,
+    item: str = "",
 ) -> str:
-    source_name = source_tracker.name.upper()
-    target_name = opposite_tracker.name.upper()
-    tier_indicator = f"{tier_used}🔍" if tier_used > 1 else "="
-    # Compact mode is a density trade (one line per entry), not an
-    # information cut -- it must still carry the same elapsed/remaining/ETA
-    # data as the full [Task N of M] —— <timing> header, just folded into
-    # one line instead of its own.
-    header = f"[Task {idx} of {total}] —— {timing_phrase} ——"
+    """One compact line for a group-level (basic) result.
+
+    Compact mode is a density trade (one line per entry), not an information
+    cut: it carries the same names, timing and group IDs as Normal mode.
+    """
+    head = f"{format_task_line(idx, total, timing_phrase, item)} · "
+    head += format_group_pair(source_tracker.name, source_gid, opposite_tracker.name, target_gid)
+    if tier_used > 1 and target_gid is not None:
+        head += f" (found by tier {tier_used})"
 
     if target_gid is None:
-        return (
-            f"{header} {tier_indicator} {source_name}={source_gid}; "
-            f"{target_name} not found; Explore {cross_upload_url}"
-        )
-
+        return f"{head} · explore {cross_upload_url}"
     if source_max is None or target_max is None:
-        return (
-            f"{header} {tier_indicator} {source_name}={source_gid}; "
-            f"{target_name}={target_gid}; size unknown"
-        )
-
+        return f"{head} · largest torrent size unknown"
     if source_max == target_max:
-        return (
-            f"{header} {tier_indicator} {source_name}={source_gid}; "
-            f"{target_name}={target_gid}; {format_size(source_max)} (equal)"
-        )
-
-    if source_max > target_max:
-        return (
-            f"{header} {tier_indicator} {source_name}={source_gid}; "
-            f"{target_name}={target_gid}; {format_size(source_max)} vs {format_size(target_max)} (smaller)"
-        )
-
+        return f"{head} · largest torrent {format_size(source_max)} bytes on both (equal)"
+    relation = "smaller" if source_max > target_max else "larger"
     return (
-        f"{header} {tier_indicator} {source_name}={source_gid}; "
-        f"{target_name}={target_gid}; {format_size(source_max)} vs {format_size(target_max)} (larger)"
+        f"{head} · largest torrent {format_size(source_max)} vs {format_size(target_max)} bytes "
+        f"({relation} on {opposite_tracker.name.upper()})"
     )

@@ -1,0 +1,89 @@
+{
+  "protocol": "1.0",
+  "about": "A `Retry-After` of 0 or less says nothing useful, so it counts as none: the pause is a whole window plus 1 second.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 0,
+      "expect": 11.0
+    },
+    {
+      "at": 120,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 120.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "refused",
+      "retry_after": -5,
+      "expect": 11.0
+    },
+    {
+      "at": 140,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 140.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "refused",
+      "retry_after": 7,
+      "expect": 8.0
+    }
+  ]
+}

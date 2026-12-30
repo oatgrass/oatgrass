@@ -1,0 +1,140 @@
+{
+  "protocol": "1.0",
+  "about": "A call that has waited more than 60 s goes before a new one with a head start.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "scan",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "quick",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s0",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 100.9,
+      "client": "scan",
+      "do": "report",
+      "attempt": "s0",
+      "outcome": "accepted"
+    },
+    {
+      "at": 101,
+      "client": "scan",
+      "do": "sql",
+      "sql": [
+        "UPDATE services SET pause_until = NULL",
+        "INSERT INTO services (service, domain, pause_until, pause_reason) VALUES ('red', 'red.example', 161, 'refusal')"
+      ]
+    },
+    {
+      "at": 160.8,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 60,
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 160.9,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 161,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 60,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 161,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

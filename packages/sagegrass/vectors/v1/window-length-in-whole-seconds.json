@@ -1,0 +1,113 @@
+{
+  "protocol": "1.0",
+  "about": "The service counts in whole seconds, so a window of 60 s once looked like 59.35 s. A call without figures may have begun a new window as late as its report, at 160.9, and that window may last until 220.9. So the call counts for 1 s longer than 59.35 s.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 40000, 60000, 1, 160, 59.35)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 159,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 10000
+      }
+    },
+    {
+      "at": 160.9,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 161,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 60.25
+      }
+    },
+    {
+      "at": 220.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 221.3,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": true,
+        "balance": 20000
+      }
+    }
+  ]
+}

@@ -3,33 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 from oatgrass.search.encoding_order import encoding_display_key
-from oatgrass.search.edition_matcher import EditionMatch
-from oatgrass.search.types import TorrentInfo
-from oatgrass import logger
-
-
-EmitFunc = Callable[..., None]
-
-
-def _resolve_emit(emit_func: Optional[EmitFunc]) -> EmitFunc:
-    return emit_func or logger.log
-
-
-def _sizes_match(size1: int, size2: int) -> bool:
-    """Check if two torrent sizes match (exact or within 0.1% tolerance).
-    
-    Returns False if either size is None.
-    """
-    if size1 is None or size2 is None:
-        return False
-    if size1 == size2:
-        return True
-    diff = abs(size1 - size2)
-    larger = max(size1, size2)
-    return (diff / larger) < 0.001  # 0.1% tolerance
+from oatgrass.search.edition_matcher import EditionMatch, sizes_match
+from oatgrass.search.edition_display import EmitFunc
+from oatgrass.search.types import EditionInfo, GroupInfo, TorrentInfo
 
 
 @dataclass
@@ -40,6 +19,19 @@ class EncodingComparison:
     target_torrent: Optional[TorrentInfo]
     is_upload_candidate: bool
     status: str
+    other_edition: Optional[TorrentInfo] = None
+
+    @property
+    def size_match(self) -> str | None:
+        target = self.target_torrent or self.other_edition
+        source = self.source_torrent
+        if source is None or target is None:
+            return None
+        if not source.size or not target.size:
+            return "unknown"
+        if source.size == target.size:
+            return "exact"
+        return "close" if sizes_match(source.size, target.size) else "different"
 
 
 @dataclass
@@ -55,19 +47,30 @@ class EditionComparison:
     """Full comparison of matched edition pair."""
     match: EditionMatch
     media_comparisons: List[MediaComparison]
-    
+    # Lowercased media found anywhere in the target group, including editions no source
+    # edition was assigned to. None when the comparison was built without the group.
+    target_media: Optional[frozenset] = None
+
     def has_warning(self) -> bool:
         """Check if this comparison has any warnings."""
         return getattr(self.match, 'has_media_mismatch_warning', False)
 
 
-def compare_editions(matches: List[EditionMatch]) -> List[EditionComparison]:
-    """Compare media/encoding for matched editions."""
+def compare_editions(matches: List[EditionMatch], target_group: Optional[GroupInfo] = None) -> List[EditionComparison]:
+    """Compare media/encoding for matched editions.
+
+    Pass ``target_group`` so size suppression and "does the target have this medium"
+    see every target edition, not only those a source edition was assigned to.
+    """
     # Build set of all target sizes across ALL editions for size filtering (with fuzzy matching)
-    all_target_torrents: List[TorrentInfo] = []
-    for match in matches:
-        if match.target_edition:
-            all_target_torrents.extend(match.target_edition.torrents)
+    if target_group is not None:
+        target_editions = target_group.editions
+    else:
+        target_editions = [match.target_edition for match in matches if match.target_edition]
+    all_target_torrents = [torrent for edition in target_editions for torrent in edition.torrents]
+    target_media = (
+        frozenset((t.media or "").lower() for t in all_target_torrents) if target_group is not None else None
+    )
     
     comparisons = []
     
@@ -78,8 +81,48 @@ def compare_editions(matches: List[EditionMatch]) -> List[EditionComparison]:
         else:
             # Compare matched editions
             comparisons.append(_compare_matched_edition(match, all_target_torrents))
+        comparisons[-1].target_media = target_media
     
     return comparisons
+
+
+def _other_edition(source: TorrentInfo, targets: list[TorrentInfo]) -> TorrentInfo | None:
+    """Keep the actual torrent that explained the suppression, even outside the paired edition."""
+    return next((t for t in targets if t.media == source.media and t.encoding == source.encoding
+                 and sizes_match(t.size, source.size)), None)
+
+
+def _compare_missing(source: TorrentInfo, all_target_torrents: List[TorrentInfo], has_lossless: bool) -> EncodingComparison:
+    """A source torrent that the target lacks in this edition: a candidate, unless it isn't needed."""
+    # Size-based filter: suppress if size exists anywhere in target (fuzzy match)
+    other = _other_edition(source, all_target_torrents)
+    # Upload candidate if lossless OR no lossless exists
+    is_candidate = other is None and (_is_lossless(source.encoding) or not has_lossless)
+    if other:
+        status = "On {target} in another edition"
+    else:
+        status = "Candidate" if is_candidate else "Skipped: lossy, FLAC exists"
+    return EncodingComparison(
+        encoding=source.encoding,
+        source_torrent=source,
+        target_torrent=None,
+        is_upload_candidate=is_candidate,
+        status=status,
+        other_edition=other,
+    )
+
+
+def _compare_sizes(source: TorrentInfo, target: TorrentInfo) -> EncodingComparison:
+    """Both have it: say whether it is the same torrent, by size."""
+    if not source.size or not target.size:
+        status = "Cannot compare sizes (missing data)"
+    elif source.size == target.size:
+        status = "On {target}"
+    elif sizes_match(source.size, target.size):
+        status = "On {target} (size within 0.1%)"
+    else:
+        status = f"{{target}} has a different size ({source.size:,} vs {target.size:,} bytes)"
+    return EncodingComparison(source.encoding, source, target, is_upload_candidate=False, status=status)
 
 
 def _compare_unmatched_edition(match: EditionMatch, all_target_torrents: List[TorrentInfo]) -> EditionComparison:
@@ -93,34 +136,7 @@ def _compare_unmatched_edition(match: EditionMatch, all_target_torrents: List[To
     for media, torrents in sorted(media_map.items()):
         has_lossless = any(_is_lossless(t.encoding) for t in torrents)
         
-        encodings = []
-        for torrent in torrents:
-            is_lossless = _is_lossless(torrent.encoding)
-            
-            # Size-based filter: suppress if size exists anywhere in target (fuzzy match)
-            size_exists = any(
-                t.media == torrent.media and 
-                t.encoding == torrent.encoding and 
-                _sizes_match(t.size, torrent.size)
-                for t in all_target_torrents
-            )
-            
-            if size_exists:
-                is_candidate = False
-                status = "Suppressed (exact size exists in different target edition)"
-            else:
-                # Upload candidate if lossless OR no lossless exists
-                is_candidate = is_lossless or not has_lossless
-                status = "Upload candidate!" if is_candidate else "Ignored (FLAC already found)"
-            
-            encodings.append(EncodingComparison(
-                encoding=torrent.encoding,
-                source_torrent=torrent,
-                target_torrent=None,
-                is_upload_candidate=is_candidate,
-                status=status
-            ))
-        
+        encodings = [_compare_missing(torrent, all_target_torrents, has_lossless) for torrent in torrents]
         media_comparisons.append(MediaComparison(
             media=media,
             encodings=encodings,
@@ -132,95 +148,47 @@ def _compare_unmatched_edition(match: EditionMatch, all_target_torrents: List[To
 
 def _compare_matched_edition(match: EditionMatch, all_target_torrents: List[TorrentInfo]) -> EditionComparison:
     """Compare source and target editions."""
-    # Build media -> encoding -> torrent maps
-    source_map: Dict[str, Dict[str, TorrentInfo]] = {}
-    target_map: Dict[str, Dict[str, TorrentInfo]] = {}
-    
-    for t in match.source_edition.torrents:
-        source_map.setdefault(t.media, {})[t.encoding] = t
-    
-    for t in match.target_edition.torrents:
-        target_map.setdefault(t.media, {})[t.encoding] = t
-    
+    # media -> encoding -> torrents. An edition can hold several torrents of one encoding, such as two 24-bit vinyl rips.
+    source_map: Dict[str, Dict[str, List[TorrentInfo]]] = {}
+    target_map: Dict[str, Dict[str, List[TorrentInfo]]] = {}
+
+    for torrent_map, edition in ((source_map, match.source_edition), (target_map, match.target_edition)):
+        for t in edition.torrents:
+            torrent_map.setdefault(t.media, {}).setdefault(t.encoding, []).append(t)
+
     # Check for media overlap - warn if high confidence but no overlap
-    source_media = set(source_map.keys())
-    target_media = set(target_map.keys())
-    media_overlap = source_media & target_media
-    
-    if not media_overlap and match.confidence >= 90:
+    if source_map.keys().isdisjoint(target_map) and match.confidence >= 90:
         # High confidence match but zero overlapping media - suspicious!
         match.has_media_mismatch_warning = True
     
-    # Get all media types
-    all_media = sorted(set(source_map.keys()) | set(target_map.keys()))
-    
     media_comparisons = []
-    for media in all_media:
+    for media in sorted(source_map.keys() | target_map.keys()):
         source_encodings = source_map.get(media, {})
         target_encodings = target_map.get(media, {})
         
-        # Check if lossless exists on either side
-        has_lossless = (
-            any(_is_lossless(enc) for enc in source_encodings.keys()) or
-            any(_is_lossless(enc) for enc in target_encodings.keys())
-        )
-        
-        # Get all encodings for this media
-        all_encodings = sorted(set(source_encodings.keys()) | set(target_encodings.keys()))
+        all_encodings = sorted(source_encodings.keys() | target_encodings.keys())
+        has_lossless = any(map(_is_lossless, all_encodings))
         
         encoding_comparisons = []
         for encoding in all_encodings:
-            source_torrent = source_encodings.get(encoding)
-            target_torrent = target_encodings.get(encoding)
-            
-            is_lossless = _is_lossless(encoding)
-            
-            # Determine status
-            if source_torrent and target_torrent:
-                # Both have it - use fuzzy size matching
-                if _sizes_match(source_torrent.size, target_torrent.size):
-                    if source_torrent.size == target_torrent.size:
-                        status = "Exact size match"
-                    else:
-                        status = f"Fuzzy size match (source: {source_torrent.size:,}, target: {target_torrent.size:,})"
-                else:
-                    status = f"Size mismatch (source: {source_torrent.size:,}, target: {target_torrent.size:,})"
-                is_candidate = False
-            elif source_torrent and not target_torrent:
-                # Source has it, target doesn't
-                # Size-based filter: suppress if size exists anywhere in target (fuzzy match)
-                size_exists = any(
-                    t.media == source_torrent.media and 
-                    t.encoding == source_torrent.encoding and 
-                    _sizes_match(t.size, source_torrent.size)
-                    for t in all_target_torrents
-                )
-                
-                if size_exists:
-                    status = "Suppressed (exact size exists in different target edition)"
-                    is_candidate = False
-                elif is_lossless or not has_lossless:
-                    status = "Upload candidate!"
-                    is_candidate = True
-                else:
-                    status = "Ignored (FLAC already found)"
-                    is_candidate = False
-            elif target_torrent and not source_torrent:
-                # Target has it, source doesn't
-                status = "Target only"
-                is_candidate = False
-            else:
-                status = "Unknown"
-                is_candidate = False
-            
-            encoding_comparisons.append(EncodingComparison(
-                encoding=encoding,
-                source_torrent=source_torrent,
-                target_torrent=target_torrent,
-                is_upload_candidate=is_candidate,
-                status=status
-            ))
-        
+            targets = target_encodings.get(encoding, [])
+            if encoding not in source_encodings:
+                encoding_comparisons.append(EncodingComparison(
+                    encoding=encoding,
+                    source_torrent=None,
+                    target_torrent=targets[-1],
+                    is_upload_candidate=False,
+                    status="{target} only",
+                ))
+                continue
+            for source_torrent in source_encodings[encoding]:
+                if not targets:
+                    encoding_comparisons.append(_compare_missing(source_torrent, all_target_torrents, has_lossless))
+                    continue
+                # Of several on the target, the one of the same size is the same torrent.
+                target_torrent = next((t for t in targets if sizes_match(source_torrent.size, t.size)), targets[-1])
+                encoding_comparisons.append(_compare_sizes(source_torrent, target_torrent))
+
         media_comparisons.append(MediaComparison(
             media=media,
             encodings=encoding_comparisons,
@@ -230,25 +198,48 @@ def _compare_matched_edition(match: EditionMatch, all_target_torrents: List[Torr
     return EditionComparison(match=match, media_comparisons=media_comparisons)
 
 
+def status_text(enc_comp: EncodingComparison, target_name: str) -> str:
+    """The comparison's status with the other tracker's name: "On OPS", "OPS only"."""
+    if enc_comp.other_edition and enc_comp.size_match == "unknown":
+        return "Cannot compare sizes in another edition (missing data)"
+    text = enc_comp.status.replace("{target}", target_name)
+    if enc_comp.other_edition and enc_comp.size_match == "close":
+        text += " (size within 0.1%)"
+    return text
+
+
 def _is_lossless(encoding: str) -> bool:
     """Check if encoding is lossless."""
     enc_lower = encoding.lower()
     return any(x in enc_lower for x in ["flac", "lossless", "24bit"])
 
 
+def _edition_text(edition: EditionInfo) -> str:
+    return (
+        f"{edition.year} / {edition.title or '(no title)'} / "
+        f"{edition.label or '(no label)'} / {edition.catalog or '(no catalog)'}"
+    )
+
+
 def display_edition_comparisons(
     comparisons: List[EditionComparison],
     source_name: str,
     target_name: str,
-    emit_func: Optional[EmitFunc] = None,
+    emit_func: EmitFunc,
     base_indent: int = 0,
     show_tracker_summary: bool = True,
+    final_statuses: Optional[Dict[int, str]] = None,
 ):
-    """Display Stage 5 results."""
-    emit = _resolve_emit(emit_func)
+    """Display Stage 5 results.
+
+    ``final_statuses`` maps a source torrent ID to its status after depth and
+    policy. It replaces the comparison's provisional "Candidate" so the
+    tree never calls something a candidate that the verdict then drops.
+    """
+    final_statuses = final_statuses or {}
 
     def _out(message: str, offset: int = 0) -> None:
-        emit(message, indent=base_indent + offset)
+        emit_func(message, indent=base_indent + offset)
 
     if show_tracker_summary:
         _out(f"Source: {source_name}")
@@ -259,21 +250,15 @@ def display_edition_comparisons(
         match = comp.match
         source_ed = match.source_edition
         
-        _out(
-            f"Source Edition {idx}: {source_ed.year} / {source_ed.title or '(no title)'} / "
-            f"{source_ed.label or '(no label)'} / {source_ed.catalog or '(no catalog)'}",
-        )
+        _out(f"Source Edition {idx}: {_edition_text(source_ed)}")
         
         if match.target_edition:
             target_ed = match.target_edition
-            _out(
-                f"Target Edition: {target_ed.year} / {target_ed.title or '(no title)'} / "
-                f"{target_ed.label or '(no label)'} / {target_ed.catalog or '(no catalog)'}",
-            )
-            _out(f"Confidence: {match.confidence}%", 2)
+            _out(f"Target Edition: {_edition_text(target_ed)}")
+            _out(f"Edition score: {match.confidence} points", 2)
             
             # Show warning if media types don't overlap
-            if getattr(match, 'has_media_mismatch_warning', False):
+            if comp.has_warning():
                 source_media = sorted(set(t.media for t in source_ed.torrents))
                 target_media = sorted(set(t.media for t in target_ed.torrents))
                 _out(
@@ -302,18 +287,21 @@ def display_edition_comparisons(
                 if enc_comp.source_torrent:
                     _out(
                         f"Source: {source_name} Torrent {enc_comp.source_torrent.torrent_id} "
-                        f"({enc_comp.source_torrent.size:,})",
+                        f"({enc_comp.source_torrent.size:,} bytes)",
                         6,
                     )
                 
                 if enc_comp.target_torrent:
                     _out(
                         f"Target: {target_name} Torrent {enc_comp.target_torrent.torrent_id} "
-                        f"({enc_comp.target_torrent.size:,})",
+                        f"({enc_comp.target_torrent.size:,} bytes)",
                         6,
                     )
                 
-                _out(f"Status: {enc_comp.status}", 6)
+                status = status_text(enc_comp, target_name)
+                if enc_comp.is_upload_candidate and enc_comp.source_torrent:
+                    status = final_statuses.get(enc_comp.source_torrent.torrent_id, status)
+                _out(f"Status: {status}", 6)
                 if enc_idx < len(sorted_encodings) - 1:
                     _out("")
             if media_idx < len(comp.media_comparisons) - 1:

@@ -1,0 +1,115 @@
+{
+  "protocol": "1.0",
+  "about": "Half the budget is reserved for other tools. An outstanding call leaves too little for the next call, which keeps its turn ahead of a cheaper one.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 50000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "c",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "total": 2,
+      "unseen": 1
+    },
+    {
+      "at": 150,
+      "client": "a",
+      "do": "ask",
+      "attempt": "first",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 2000,
+      "expect": {
+        "go": true,
+        "balance": 48000
+      }
+    },
+    {
+      "at": 162,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 164,
+      "client": "c",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1500,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    }
+  ]
+}

@@ -12,8 +12,11 @@ from oatgrass.search.edition_parser import parse_group_from_browse
 from oatgrass.search.gazelle_client import GazelleServiceAdapter
 from oatgrass.search.parsers import as_int
 from oatgrass.search.policy_enrichment import enrich_red_policy_fields
+from oatgrass.search.resilience import torrents_known
 from oatgrass.search.types import TorrentInfo
+from oatgrass.search.depth import LEVEL_GROUP
 from oatgrass.search.upload_candidates import UploadCandidate
+from oatgrass.search.url_utils import torrent_url
 from oatgrass.tracker_profile import tracker_needs_policy_enrichment
 
 
@@ -22,53 +25,32 @@ def build_no_match_candidates_from_entry(
     *,
     priority: int = 100,
 ) -> list[UploadCandidate]:
-    group = entry.get("group", entry)
-    if not isinstance(group, dict):
-        group = {}
     raw_torrents = entry.get("torrents")
     if not isinstance(raw_torrents, list):
         return []
 
-    normalized_torrents: list[dict] = []
+    torrents: list[dict] = []
     for torrent in raw_torrents:
         if not isinstance(torrent, dict):
-            continue
+            return []
         torrent_id = as_int(torrent.get("torrentid") or torrent.get("torrentId") or torrent.get("id"))
         if torrent_id is None:
-            continue
-        normalized = dict(torrent)
-        normalized["torrentId"] = torrent_id
-        normalized_torrents.append(normalized)
-    if not normalized_torrents:
+            return []
+        torrents.append({**torrent, "torrentId": torrent_id})
+    if not torrents_known(torrents):
         return []
 
-    artists = group.get("musicInfo", {}).get("artists", []) if isinstance(group.get("musicInfo"), dict) else []
-    artist_name = str(artists[0].get("name") or "") if isinstance(artists, list) and artists and isinstance(artists[0], dict) else ""
-    parsed = parse_group_from_browse(
-        {
-            "groupId": as_int(group.get("id")) or 0,
-            "groupName": str(group.get("name") or ""),
-            "groupYear": as_int(group.get("year")),
-            "releaseType": group.get("releaseType"),
-            "artist": artist_name,
-            "torrents": normalized_torrents,
-        },
-        "SRC",
-    )
-    return [
-        UploadCandidate(
-            source_torrent=source_torrent,
-            edition_id=edition.edition_id,
-            edition_year=edition.year or 0,
-            edition_title=edition.title or "(no title)",
-            media=source_torrent.media,
-            encoding=source_torrent.encoding,
-            size=source_torrent.size,
-            priority=priority,
-        )
-        for edition in parsed.editions
-        for source_torrent in edition.torrents
-    ]
+    candidates: list[UploadCandidate] = []
+    for edition in parse_group_from_browse({"torrents": torrents}, "SRC").editions:
+        for source_torrent in edition.torrents:
+            candidates += build_no_match_candidates_from_torrent(
+                source_torrent,
+                edition_id=edition.edition_id,
+                edition_year=edition.year or 0,
+                edition_title=edition.title or "(no title)",
+                priority=priority,
+            )
+    return candidates
 
 
 def build_no_match_candidates_from_torrent(
@@ -89,6 +71,7 @@ def build_no_match_candidates_from_torrent(
             encoding=source_torrent.encoding,
             size=source_torrent.size,
             priority=priority,
+            level=LEVEL_GROUP,
         )
     ]
 
@@ -102,26 +85,20 @@ async def resolve_policy_candidates(
     enrichment_cache: dict[int, dict] | None = None,
 ) -> tuple[list[tuple[str, int]], list[str], PolicySummary]:
     if policy != CandidatePolicy.STANDARD and candidates and tracker_needs_policy_enrichment(source_tracker.name):
-        if enrichment_cache is None:
-            await enrich_red_policy_fields(source_client, candidates)
-        else:
-            await enrich_red_policy_fields(
-                source_client,
-                candidates,
-                torrent_payload_cache=enrichment_cache,
-            )
+        await enrich_red_policy_fields(source_client, candidates, torrent_payload_cache=enrichment_cache)
 
+    from oatgrass.search.edition_aware_mode import found_priorities, note_policy_outcome
+
+    found_priority = found_priorities(candidates)
     policy_outcome = apply_candidate_policy(candidates, policy=policy)
+
+    note_policy_outcome(policy_outcome, found_priority, policy)
     urls_with_priority = [
-        (f"{source_tracker.url.rstrip('/')}/torrents.php?torrentid={c.source_torrent.torrent_id}", c.priority)
+        (torrent_url(source_tracker, c.source_torrent.torrent_id), c.priority)
         for c in policy_outcome.candidates
     ]
     suppression_messages = [
-        (
-            "Suppressed: "
-            f"{source_tracker.url.rstrip('/')}/torrents.php?torrentid={item.candidate.source_torrent.torrent_id} "
-            f"({item.reason_text})"
-        )
+        item.message(torrent_url(source_tracker, item.candidate.source_torrent.torrent_id))
         for item in policy_outcome.suppressed
     ]
     return urls_with_priority, suppression_messages, policy_outcome.summary

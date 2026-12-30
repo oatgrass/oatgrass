@@ -1,0 +1,73 @@
+{
+  "protocol": "1.0",
+  "about": "One session says that the service charges by cost, and another gives a longer spacing. Both hold for everybody.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "common_limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "expect": {
+        "spacing": 2.0,
+        "windows": [
+          [
+            5,
+            10.0
+          ]
+        ],
+        "charged": true,
+        "slows_down": false
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 3.0
+      }
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "common_limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "expect": {
+        "spacing": 3.0,
+        "windows": [
+          [
+            5,
+            10.0
+          ]
+        ],
+        "charged": true,
+        "slows_down": false
+      }
+    }
+  ]
+}

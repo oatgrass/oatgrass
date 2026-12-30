@@ -1,0 +1,136 @@
+{
+  "protocol": "1.0",
+  "about": "Nothing is known, and no reply has figures. Each call may have been charged to the current window, as late as its report, so the next one waits until 62 s after that. When a reply then shows the length, the first call counts for one window and 1 s, so its cost is taken off the new balance too.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 59.2
+      }
+    },
+    {
+      "at": 162.1,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 162.3,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 163,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 63,
+        "total": 1
+      }
+    },
+    {
+      "at": 164,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "no_figures",
+        "counts_until": 162.2
+      },
+      {
+        "id": "2",
+        "outcome": "accepted"
+      },
+      {
+        "id": "3",
+        "outcome": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "protocol": "1.0",
+  "about": "A session whose user wants 9 s between the calls of all sessions gives a longer `spacing`. That holds for everybody, whatever the budget pays for, also when every session says the same.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 9.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 8.0
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 9.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 103,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 15.0
+      }
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 5.0
+      }
+    },
+    {
+      "at": 109,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

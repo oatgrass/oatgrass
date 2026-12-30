@@ -4,6 +4,11 @@ import time
 from datetime import datetime, timedelta
 
 
+# How often the in-place progress lines redraw: the Compact-mode task line, the
+# "waiting for reply" line and the retry countdown. One setting so they stay in step.
+TICKER_INTERVAL_SECONDS = 1.0
+
+
 def _whole_seconds(seconds: float) -> int:
     return max(0, int(seconds))
 
@@ -55,10 +60,11 @@ def build_task_timing_phrase(
 
     rate = (completed / elapsed) if elapsed > 0 and completed > 0 else 0.0
     if remaining_count > 0 and rate <= 0:
-        return f"{elapsed_text} elapsed, est unknown remaining (ETA --:--)"
+        return f"{elapsed_text} elapsed"  # no estimate yet: say nothing rather than "unknown"
 
     remaining_seconds = (remaining_count / rate) if rate > 0 else 0.0
     remaining_text = format_remaining(remaining_seconds)
     current_wall = datetime.now().astimezone() if now_wall is None else now_wall
     eta_text = (current_wall + timedelta(seconds=remaining_seconds)).strftime("%H:%M")
-    return f"{elapsed_text} elapsed, est {remaining_text} remaining (ETA {eta_text})"
+    # The same form as the live progress line: "16:30 elapsed · ~58m left (ETA 11:43)".
+    return f"{elapsed_text} elapsed · ~{remaining_text} left (ETA {eta_text})"

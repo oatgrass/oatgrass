@@ -1,0 +1,195 @@
+{
+  "protocol": "1.0",
+  "about": "Three replies in a row aren't a cost list, for example because the service is down (HTTP 503). They have no `balance` either, so the next request waits until the last is 62 s old. Sagegrass then stops asking for 10 minutes, and nothing is sent. After that, one more failure is enough for another 10 minutes.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-1",
+      "answered": true
+    },
+    {
+      "at": 163,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 164,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 164,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-2",
+      "answered": true
+    },
+    {
+      "at": 226,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 227,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 227,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-3",
+      "answered": true
+    },
+    {
+      "at": 230,
+      "client": "a",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "error": "no_cost_list"
+    },
+    {
+      "at": 826,
+      "client": "a",
+      "do": "next",
+      "attempt": "5",
+      "list_attempt": "list-5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "error": "no_cost_list"
+    },
+    {
+      "at": 828,
+      "client": "a",
+      "do": "next",
+      "attempt": "6",
+      "list_attempt": "list-6",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 829,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-6",
+      "outcome": "accepted"
+    },
+    {
+      "at": 829,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-6",
+      "answered": true
+    },
+    {
+      "at": 900,
+      "client": "a",
+      "do": "next",
+      "attempt": "7",
+      "list_attempt": "list-7",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "error": "no_cost_list"
+    }
+  ],
+  "rows": {
+    "cost_lists": [
+      {
+        "costs": null,
+        "failures": 4
+      }
+    ]
+  }
+}

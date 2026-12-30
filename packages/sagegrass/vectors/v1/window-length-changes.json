@@ -1,0 +1,162 @@
+{
+  "protocol": "1.0",
+  "about": "The service changes the length of its windows, from 60 to 30 and then to 90 s. The first reply of each new window shows it.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 0,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 161,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 161,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 0,
+        "ttl": 30,
+        "total": 1
+      }
+    },
+    {
+      "at": 191,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 1.0
+      }
+    },
+    {
+      "at": 192,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 192,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 0,
+        "ttl": 90,
+        "total": 1
+      }
+    },
+    {
+      "at": 253,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 30.0
+      }
+    },
+    {
+      "at": 283,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 60000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "window_length": 90,
+        "window_ends": 373
+      }
+    ]
+  }
+}

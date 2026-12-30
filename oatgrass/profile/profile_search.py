@@ -10,28 +10,35 @@ from typing import Iterable
 
 from oatgrass import logger
 from oatgrass import rate_limits
+from oatgrass.network_wait import waits_for_network
 from oatgrass.config import OatgrassConfig, TrackerConfig
 from oatgrass.progress_timing import build_task_timing_phrase
 from oatgrass.profile.retriever import ListType, ProfileTorrent
 from oatgrass.profile.tracker_selection import resolve_profile_tracker
 from oatgrass.search.gazelle_client import GazelleServiceAdapter
 from oatgrass.search.resilience import (
-    optional_list_of_dicts,
-    response_payload,
+    describe_exception,
+    group_and_torrents,
+    music_search_results,
+    run_ending_reason,
     run_with_retries,
+    says_which_album,
+    torrent_and_group,
 )
-from oatgrass.search.group_search import _next_run_path, _pick_opposite_tracker
+from oatgrass.search.group_search import _next_run_path
+from oatgrass.search.url_utils import pick_target_tracker, torrent_url
 from oatgrass.search.candidate_policy import (
+    entry_fully_excluded_by_policy,
     CandidatePolicy,
     PolicySummary,
-    apply_candidate_policy,
 )
-from oatgrass.search.policy_enrichment import enrich_red_policy_fields
 from oatgrass.search.policy_candidate_resolution import (
     build_no_match_candidates_from_torrent,
     resolve_policy_candidates,
 )
-from oatgrass.tracker_profile import tracker_needs_policy_enrichment
+from oatgrass.ledger import ledger
+from oatgrass.tracker_profile import charges_by_cost, has_tagged_artist_names
+from oatgrass.text import plain
 
 PROFILE_SEARCH_PROGRESS_HEARTBEAT_SECONDS = 5.0
 PROFILE_ENTRY_MAX_ATTEMPTS = 3
@@ -47,9 +54,9 @@ class ProfileSearchResult:
 
 @dataclass(frozen=True)
 class ProfileEntryEvaluation:
-    candidate_urls: list[tuple[str, int]]
-    suppressed_messages: list[str]
-    policy_summary: PolicySummary
+    candidate_urls: list[tuple[str, int]] = field(default_factory=list)
+    suppressed_messages: list[str] = field(default_factory=list)
+    policy_summary: PolicySummary = field(default_factory=PolicySummary)
 
 
 @dataclass
@@ -57,10 +64,6 @@ class _ProgressState:
     total: int
     started_at: float
     completed: int = 0
-    skipped: int = 0
-    candidates: int = 0
-    current_index: int = 0
-    done: bool = False
 
 
 @dataclass
@@ -85,28 +88,9 @@ def _render_progress_line(state: _ProgressState) -> str:
 
 async def _progress_heartbeat(state: _ProgressState) -> None:
     log = logger.get_logger()
-    while not state.done:
+    while True:
         await asyncio.sleep(PROFILE_SEARCH_PROGRESS_HEARTBEAT_SECONDS)
-        if state.done:
-            break
         log.set_live_task(lambda: _render_progress_line(state))
-
-
-def _emit_progress_status(
-    state: _ProgressState,
-    *,
-    idx: int,
-    skipped: int,
-    candidates: int,
-) -> None:
-    state.completed = idx
-    state.skipped = skipped
-    state.candidates = candidates
-    logger.get_logger().set_live_task(lambda: _render_progress_line(state))
-
-
-def _cross_upload_torrent_url(tracker: TrackerConfig, torrent_id: int) -> str:
-    return f"{tracker.url.rstrip('/')}/torrents.php?torrentid={torrent_id}"
 
 
 def _find_torrent_in_group(torrents: list[dict], torrent_id: int) -> dict | None:
@@ -120,17 +104,13 @@ def _find_torrent_in_group(torrents: list[dict], torrent_id: int) -> dict | None
     return None
 
 
-def _to_candidate_urls(source_tracker: TrackerConfig, candidates: Iterable[tuple[int, int]]) -> list[tuple[str, int]]:
-    return [(_cross_upload_torrent_url(source_tracker, torrent_id), priority) for torrent_id, priority in candidates]
-
-
 def _filter_candidates_for_source_torrent(candidates: Iterable[object], source_torrent_id: int) -> list[object]:
     return [c for c in candidates if getattr(c.source_torrent, "torrent_id", None) == source_torrent_id]
 
 
 def _skip_entry(message: str) -> tuple[ProfileEntryEvaluation, bool]:
     logger.warning(message)
-    return ProfileEntryEvaluation(candidate_urls=[], suppressed_messages=[], policy_summary=PolicySummary()), True
+    return ProfileEntryEvaluation(), True
 
 
 def _enrich_profile_entry(
@@ -150,17 +130,6 @@ def _enrich_profile_entry(
     )
 
 
-def _parse_group_payload(payload: dict, *, context: str) -> tuple[dict, list[dict]]:
-    response = response_payload(payload, context)
-    group_data = response.get("group", {})
-    if not isinstance(group_data, dict):
-        group_data = {}
-    torrents = response.get("torrents", [])
-    if not isinstance(torrents, list):
-        torrents = []
-    return group_data, torrents
-
-
 async def _find_source_browse_result(
     source_client: GazelleServiceAdapter,
     artist: str,
@@ -169,15 +138,8 @@ async def _find_source_browse_result(
     group_id: int | None,
 ) -> dict | None:
     browse = await source_client.search(artistname=artist, groupname=album, year=year)
-    response = response_payload(browse, "Source browse search")
-    results = optional_list_of_dicts(response, "results", "Source browse search")
-    for result in results:
-        try:
-            if int(result.get("groupId") or 0) == group_id:
-                return result
-        except (TypeError, ValueError):
-            continue
-    return results[0] if results else None
+    # None if it is not there: another album's edition IDs would be wrong
+    return next((row for row in music_search_results(browse) if str(row["groupId"]) == str(group_id)), None)
 
 
 def _source_torrent_has_edition_id(source_torrent: dict) -> bool:
@@ -194,67 +156,80 @@ def _source_torrent_has_edition_id(source_torrent: dict) -> bool:
         return True
 
 
+def _rejected_by_policy(
+    entry: ProfileTorrent, source_tracker: TrackerConfig, policy: CandidatePolicy
+) -> ProfileEntryEvaluation | None:
+    """The result for a row whose torrent policy rejects outright, or None if a search is needed.
+
+    The row's torrent is the only possible candidate, so if it is not FLAC, or on media Perfecter does
+    not allow, there is nothing to look for on the target.
+    """
+    if entry.torrent_id is None or not entry_fully_excluded_by_policy(
+        {"torrents": [{"format": entry.format, "media": entry.media}]}, policy
+    ):
+        return None
+    ledger.record_policy_skip()
+    flac = "flac" in (entry.format or "").lower()
+    reason = f"media '{entry.media}' is excluded in perfecter mode." if flac else "non-FLAC encoding is excluded by policy."
+    return ProfileEntryEvaluation(
+        suppressed_messages=[f"Suppressed: {torrent_url(source_tracker, entry.torrent_id)} ({reason})"],
+        policy_summary=PolicySummary(excluded_by_policy=1),
+    )
+
+
 async def _evaluate_profile_entry(
     entry: ProfileTorrent,
     source_tracker: TrackerConfig,
     opposite_tracker: TrackerConfig,
     source_client: GazelleServiceAdapter,
     target_client: GazelleServiceAdapter,
-    group_only: bool = False,
     candidate_policy: CandidatePolicy = CandidatePolicy.STANDARD,
-    candidate_resolver=None,
     lookup_cache: _ProfileLookupCache | None = None,
 ) -> tuple[ProfileEntryEvaluation, bool]:
     """Return candidate URLs and whether entry was skipped."""
-    from oatgrass.search.edition_parser import parse_group_from_browse, parse_group_hybrid
-    from oatgrass.search.tier_search_service import search_with_tiers
+    from oatgrass.search.edition_aware_mode import load_target_group
+    from oatgrass.search.edition_comparison import compare_editions
+    from oatgrass.search.edition_matcher import match_editions
+    from oatgrass.search.edition_parser import parse_group_hybrid
+    from oatgrass.search.tier_search_service import UNSURE_TITLE_KEY, search_with_tiers
+    from oatgrass.search.upload_candidates import find_upload_candidates
+
+    if lookup_cache is None:
+        lookup_cache = _ProfileLookupCache()
+
+    if (rejected := _rejected_by_policy(entry, source_tracker, candidate_policy)) is not None:
+        return rejected, False
 
     if entry.group_id is None or entry.torrent_id is None:
         if entry.torrent_id is None:
             return _skip_entry("Skipping cached row with missing group/torrent IDs")
-        torrent_response = await source_client.get_torrent(entry.torrent_id)
-        torrent_block = response_payload(torrent_response, "Source torrent")
-        group_data = torrent_block.get("group", {})
-        source_torrent = torrent_block.get("torrent", {})
-        if not isinstance(group_data, dict):
-            group_data = {}
-        if not isinstance(source_torrent, dict):
-            source_torrent = {}
-        if not source_torrent:
-            return _skip_entry(f"Skipping torrent {entry.torrent_id}: no torrent payload available")
+        source_torrent, group_data = torrent_and_group(
+            await source_client.get_torrent(entry.torrent_id), "Source torrent", entry.torrent_id
+        )
         inferred_group_id = int(group_data.get("id") or 0)
         if not inferred_group_id:
             return _skip_entry(f"Skipping torrent {entry.torrent_id}: no group id in torrent payload")
         entry = _enrich_profile_entry(entry, inferred_group_id, source_torrent)
     else:
-        cached_group = (
-            lookup_cache.source_group_payloads.get(entry.group_id)
-            if lookup_cache is not None
-            else None
-        )
-        if cached_group is None:
+        if entry.group_id not in lookup_cache.source_group_payloads:
             source_group_response = await source_client.get_group(entry.group_id)
-            group_data, torrents = _parse_group_payload(source_group_response, context="Source group")
-            if lookup_cache is not None:
-                lookup_cache.source_group_payloads[entry.group_id] = (group_data, torrents)
-        else:
-            group_data, torrents = cached_group
-        source_torrent = _find_torrent_in_group(torrents, entry.torrent_id) if entry.torrent_id is not None else None
-        if not source_torrent and entry.torrent_id is not None:
-            torrent_response = await source_client.get_torrent(entry.torrent_id)
-            torrent_block = response_payload(torrent_response, "Source torrent")
-            source_torrent = torrent_block.get("torrent", {})
-            if not isinstance(source_torrent, dict):
-                source_torrent = {}
-            if source_torrent:
-                fallback_group_data = torrent_block.get("group", group_data)
-                if isinstance(fallback_group_data, dict):
-                    group_data = fallback_group_data
-        if not source_torrent:
-            return _skip_entry(
-                f"Skipping group {entry.group_id}: source torrent {entry.torrent_id} not found in group/torrent responses"
+            lookup_cache.source_group_payloads[entry.group_id] = group_and_torrents(
+                source_group_response, "Source group", entry.group_id
             )
+        group_data, torrents = lookup_cache.source_group_payloads[entry.group_id]
+        source_torrent = _find_torrent_in_group(torrents, entry.torrent_id)
+        if not source_torrent:
+            source_torrent, actual_group = torrent_and_group(
+                await source_client.get_torrent(entry.torrent_id), "Source torrent", entry.torrent_id
+            )
+            if actual_group.get("id"):  # it was moved there: what is looked up is that album's
+                group_data = actual_group
+                entry = replace(entry, group_id=int(actual_group["id"]))
         entry = _enrich_profile_entry(entry, entry.group_id, source_torrent)
+
+    # Again: OPS's lists don't say what the torrent is, so only now is it known. This saves the target search.
+    if (rejected := _rejected_by_policy(entry, source_tracker, candidate_policy)) is not None:
+        return rejected, False
 
     music_info = group_data.get("musicInfo", {})
     if not isinstance(music_info, dict):
@@ -266,181 +241,104 @@ async def _evaluate_profile_entry(
     group_artist = first_artist.get("name", "")
     group_name = group_data.get("name") or entry.group_name or ""
     group_year = group_data.get("year")
+    if not says_which_album({"group": group_data}) and not (group_name and entry.artist_name):
+        raise ValueError(f"The tracker doesn't say what album torrent {entry.torrent_id} is from: no title or no artist")
     search_artist = group_artist or (entry.artist_name or group_name)
 
     source_browse_result = None
-    if not _source_torrent_has_edition_id(source_torrent):
-        if entry.group_id is not None and lookup_cache is not None and entry.group_id in lookup_cache.source_browse_results:
-            source_browse_result = lookup_cache.source_browse_results[entry.group_id]
-        else:
-            source_browse_result = await _find_source_browse_result(
+    # The browse only supplies the tracker's editionId, used for display. Matching
+    # uses the remaster fields, and a metered tracker (OPS) charges a lot for it, so
+    # it is skipped there.
+    if not _source_torrent_has_edition_id(source_torrent) and not charges_by_cost(source_tracker.name):
+        if entry.group_id not in lookup_cache.source_browse_results:
+            lookup_cache.source_browse_results[entry.group_id] = await _find_source_browse_result(
                 source_client,
                 artist=search_artist,
                 album=group_name,
                 year=group_year,
                 group_id=entry.group_id,
             )
-            if entry.group_id is not None and lookup_cache is not None:
-                lookup_cache.source_browse_results[entry.group_id] = source_browse_result
+        source_browse_result = lookup_cache.source_browse_results[entry.group_id]
 
     source_group = parse_group_hybrid(
         group_data, [source_torrent], source_browse_result, source_tracker.name.upper()
     )
 
-    if entry.group_id is not None and lookup_cache is not None and entry.group_id in lookup_cache.target_results:
-        target_result = lookup_cache.target_results[entry.group_id]
-    else:
-        target_result = await search_with_tiers(
+    if entry.group_id not in lookup_cache.target_results:
+        lookup_cache.target_results[entry.group_id] = await search_with_tiers(
             target_client,
             artist=search_artist,
             album=group_name,
             year=group_year,
+            other_artists=tuple(a["name"] for a in artists[1:] if isinstance(a, dict) and a.get("name")),
+            strip_artist_suffix=has_tagged_artist_names(source_tracker.name),
         )
-        if entry.group_id is not None and lookup_cache is not None:
-            lookup_cache.target_results[entry.group_id] = target_result
-    if not target_result:
-        source_edition = source_group.editions[0] if source_group.editions else None
-        source_info = source_edition.torrents[0] if source_edition and source_edition.torrents else None
-        if source_info is None:
-            return (
-                ProfileEntryEvaluation(
-                    candidate_urls=_to_candidate_urls(source_tracker, [(entry.torrent_id, 100)]),
-                    suppressed_messages=[],
-                    policy_summary=PolicySummary(),
-                ),
-                False,
-            )
-        no_target_candidates = build_no_match_candidates_from_torrent(
-            source_info,
-            edition_id=source_edition.edition_id if source_edition else None,
-            edition_year=(source_edition.year or 0) if source_edition else 0,
-            edition_title=(source_edition.title or "(no title)") if source_edition else "(no title)",
-            priority=100,
-        )
+    target_result = lookup_cache.target_results[entry.group_id]
+
+    async def _apply_policy(candidates: list) -> tuple[ProfileEntryEvaluation, bool]:
         candidate_urls, suppressed_messages, policy_summary = await resolve_policy_candidates(
-            no_target_candidates,
+            candidates,
             source_tracker=source_tracker,
             source_client=source_client,
             policy=candidate_policy,
-            enrichment_cache=lookup_cache.enrichment_torrents if lookup_cache is not None else None,
+            enrichment_cache=lookup_cache.enrichment_torrents,
         )
-        return (
-            ProfileEntryEvaluation(
-                candidate_urls=candidate_urls,
-                suppressed_messages=suppressed_messages,
-                policy_summary=policy_summary,
-            ),
-            False,
-        )
-    if group_only:
-        return ProfileEntryEvaluation(candidate_urls=[], suppressed_messages=[], policy_summary=PolicySummary()), False
+        return ProfileEntryEvaluation(candidate_urls, suppressed_messages, policy_summary), False
 
-    if opposite_tracker.name.lower() == "red":
-        target_gid = int(target_result.get("groupId"))
-        target_group = (
-            lookup_cache.target_groups.get(target_gid)
-            if lookup_cache is not None
-            else None
-        )
-        if target_group is None:
-            target_group_response = await target_client.get_group(target_gid)
-            target_group_data, target_torrents = _parse_group_payload(target_group_response, context="Target group")
-            target_group = parse_group_hybrid(
-                target_group_data,
-                target_torrents,
-                target_result,
-                opposite_tracker.name.upper(),
-            )
-            if lookup_cache is not None:
-                lookup_cache.target_groups[target_gid] = target_group
-    else:
-        target_group = parse_group_from_browse(target_result, opposite_tracker.name.upper())
-
-    if candidate_resolver is not None:
-        resolved = candidate_resolver(source_group, target_group)
-        filtered = [(torrent_id, priority) for torrent_id, priority in resolved if torrent_id == entry.torrent_id]
-        return (
-            ProfileEntryEvaluation(
-                candidate_urls=_to_candidate_urls(source_tracker, filtered),
-                suppressed_messages=[],
-                policy_summary=PolicySummary(),
-            ),
-            False,
+    if not target_result:
+        source_edition = source_group.editions[0]  # it holds this one torrent
+        return await _apply_policy(build_no_match_candidates_from_torrent(
+            source_edition.torrents[0],
+            edition_id=source_edition.edition_id,
+            edition_year=source_edition.year or 0,
+            edition_title=source_edition.title or "(no title)",
+            priority=100,
+        ))
+    if UNSURE_TITLE_KEY in target_result:
+        return _skip_entry(
+            f'Torrent {entry.torrent_id} was not compared: "{plain(target_result.get("groupName"))}" on '
+            f"{opposite_tracker.name.upper()} may be the same album or another one. Check it by hand."
         )
 
-    from oatgrass.search.edition_comparison import compare_editions
-    from oatgrass.search.edition_matcher import match_editions
-    from oatgrass.search.upload_candidates import find_upload_candidates
+    target_gid = int(target_result["groupId"])
+    if target_gid not in lookup_cache.target_groups:
+        lookup_cache.target_groups[target_gid] = await load_target_group(
+            target_client, target_result, opposite_tracker.name
+        )
+    target_group = lookup_cache.target_groups[target_gid]
 
     matches = match_editions(source_group, target_group, min_confidence=25)
-    comparisons = compare_editions(matches)
-    upload_candidates = find_upload_candidates(comparisons)
-    if candidate_policy != CandidatePolicy.STANDARD and tracker_needs_policy_enrichment(source_tracker.name):
-        enrichment_cache = lookup_cache.enrichment_torrents if lookup_cache is not None else None
-        if enrichment_cache is None:
-            await enrich_red_policy_fields(source_client, upload_candidates)
-        else:
-            await enrich_red_policy_fields(
-                source_client,
-                upload_candidates,
-                torrent_payload_cache=enrichment_cache,
-            )
-    policy_outcome = apply_candidate_policy(upload_candidates, policy=candidate_policy)
-    filtered_candidates = [
-        c for c in policy_outcome.candidates
-        if getattr(c.source_torrent, "torrent_id", None) == entry.torrent_id
-    ]
-    filtered_suppressed = [
-        s for s in policy_outcome.suppressed
-        if getattr(s.candidate.source_torrent, "torrent_id", None) == entry.torrent_id
-    ]
-    candidates = [(candidate.source_torrent.torrent_id, candidate.priority) for candidate in filtered_candidates]
-    suppressed_messages = [
-        (
-            "Suppressed: "
-            f"{_cross_upload_torrent_url(source_tracker, item.candidate.source_torrent.torrent_id)} "
-            f"({item.reason_text})"
-        )
-        for item in filtered_suppressed
-    ]
-    return (
-        ProfileEntryEvaluation(
-            candidate_urls=_to_candidate_urls(source_tracker, candidates),
-            suppressed_messages=suppressed_messages,
-            policy_summary=policy_outcome.summary,
-        ),
-        False,
-    )
+    candidates = find_upload_candidates(compare_editions(matches, target_group))
+    return await _apply_policy(_filter_candidates_for_source_torrent(candidates, entry.torrent_id))
 
 
+@waits_for_network
 async def run_profile_search_workflow(
     config: OatgrassConfig,
     source_tracker_key: str,
     list_type: ListType,
     entries: list[ProfileTorrent],
-    group_only: bool = False,
     candidate_policy: CandidatePolicy = CandidatePolicy.STANDARD,
-    abbrev: bool = False,
     output_dir: Path | None = None,
+    target_key: str | None = None,
 ) -> ProfileSearchResult:
     source_key, source_tracker = resolve_profile_tracker(config, source_tracker_key)
-    _, opposite_tracker = _pick_opposite_tracker(config.trackers, source_key)
+    _, opposite_tracker = pick_target_tracker(config.trackers, source_key, target_key)
 
     log_path = _next_run_path(output_dir or Path("output"))
     logger.set_logger(logger.OatgrassLogger(log_path))
-    from oatgrass.rate_limits import describe_slow_mode
 
     # Always announce (not describe_slow_mode_once()): this run gets its own
     # fresh log file and must document its own settings regardless of
     # whether a prior menu screen already showed the notice elsewhere.
-    if slow_mode_note := describe_slow_mode():
+    if slow_mode_note := rate_limits.describe_slow_mode():
         logger.info(slow_mode_note)
     logger.info("[Profile Search] Cached list mode")
     logger.info(f"Source tracker: {source_tracker.name.upper()}")
     logger.info(f"Target tracker: {opposite_tracker.name.upper()}")
     logger.info(f"List: {list_type}")
     logger.info(f"Rows: {len(entries)}")
-    logger.info(f"Matching mode: {'Group-only' if group_only else 'Edition-aware'}")
+    logger.info("Matching mode: Edition-aware")
     logger.info(f"Candidate policy: {candidate_policy.value}")
     if candidate_policy != CandidatePolicy.STANDARD:
         logger.info(f"Policy rules: evaluating {len(entries)} source torrent(s) at startup.")
@@ -462,7 +360,6 @@ async def run_profile_search_workflow(
         try:
             total = len(entries)
             for idx, entry in enumerate(entries, start=1):
-                progress.current_index = idx
                 group_id = entry.group_id if entry.group_id is not None else "?"
                 torrent_id = entry.torrent_id if entry.torrent_id is not None else "?"
                 timing_phrase = build_task_timing_phrase(
@@ -470,7 +367,7 @@ async def run_profile_search_workflow(
                     completed=idx - 1,
                     started_at=progress.started_at,
                 )
-                logger.progress(f"[Task {idx} of {total}] —— {timing_phrase}")
+                logger.progress(f"[Task {idx} of {total}] · {timing_phrase}")
                 # Populate the live task line immediately (not just via the
                 # periodic heartbeat or after this entry finishes) so a
                 # pacing wait during this entry's own API calls has
@@ -481,8 +378,6 @@ async def run_profile_search_workflow(
                     f"torrent #{torrent_id} '{entry.group_name or ''}'",
                     indent=3,
                 )
-                evaluation = ProfileEntryEvaluation(candidate_urls=[], suppressed_messages=[], policy_summary=PolicySummary())
-                was_skipped = False
                 try:
                     evaluation, was_skipped = await run_with_retries(
                         lambda: _evaluate_profile_entry(
@@ -491,19 +386,22 @@ async def run_profile_search_workflow(
                             opposite_tracker,
                             source_client,
                             target_client,
-                            group_only=group_only,
                             candidate_policy=candidate_policy,
                             lookup_cache=lookup_cache,
                         ),
                         max_attempts=PROFILE_ENTRY_MAX_ATTEMPTS,
                         on_retry=lambda attempt, max_attempts, delay, exc: logger.warning(
                             f"Transient profile entry failure ({source_tracker.name.upper()} group #{group_id} torrent #{torrent_id}); "
-                            f"retrying in {delay}s (attempt {attempt}/{max_attempts}): {exc}"
+                            f"retrying in {delay}s (attempt {attempt}/{max_attempts}): {describe_exception(exc)}"
                         ),
                     )
-                except rate_limits.PacingCoordinationUnavailable:
-                    raise
                 except Exception as exc:  # pragma: no cover - guard for network/API errors
+                    if isinstance(exc, rate_limits.PacingCoordinationUnavailable) and not run_ending_reason(exc):
+                        raise
+                    if (why := run_ending_reason(exc)) is not None:
+                        skipped += total - idx + 1  # this row and all that follow
+                        logger.error(f"Search ended at row {idx} of {total}. {why} Results so far are kept.")
+                        break
                     if not logger.was_reported(exc):
                         logger.warning(
                             f"Entry failed after retries ({source_tracker.name.upper()} group #{group_id} torrent #{torrent_id}): {exc}"
@@ -514,32 +412,25 @@ async def run_profile_search_workflow(
                     skipped += 1
                 else:
                     policy_summary.merge(evaluation.policy_summary)
-                    if evaluation.suppressed_messages and not abbrev:
-                        for message in evaluation.suppressed_messages:
-                            logger.info(message, indent=3)
+                    for message in evaluation.suppressed_messages:
+                        logger.info(message, indent=3)
+                    if evaluation.candidate_urls:
+                        logger.info(
+                            f"Candidate found: {len(evaluation.candidate_urls)} candidate(s) "
+                            f"for source torrent #{entry.torrent_id}",
+                            indent=3,
+                        )
+                        candidates.extend(evaluation.candidate_urls)
+                    elif evaluation.suppressed_messages:
+                        logger.info("Suppressed. Not a candidate.", indent=3)
+                    else:
+                        logger.info("Match found on target. Not a candidate.", indent=3)
 
-                if was_skipped:
-                    pass
-                elif evaluation.candidate_urls:
-                    logger.info(
-                        f"Candidate found: {len(evaluation.candidate_urls)} candidate(s) "
-                        f"for source torrent #{entry.torrent_id}",
-                        indent=3,
-                    )
-                    candidates.extend(evaluation.candidate_urls)
-                else:
-                    logger.info("Match found on target. Not a candidate.", indent=3)
-
-                _emit_progress_status(
-                    progress,
-                    idx=idx,
-                    skipped=skipped,
-                    candidates=len(candidates),
-                )
+                progress.completed = idx
+                logger.get_logger().set_live_task(lambda: _render_progress_line(progress))
                 if not was_skipped and idx < total:
                     await asyncio.sleep(0.01)
         finally:
-            progress.done = True
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
             logger.get_logger().clear_status()
@@ -547,11 +438,8 @@ async def run_profile_search_workflow(
             await target_client.close()
             if candidate_policy != CandidatePolicy.STANDARD:
                 logger.info("[Policy Summary]")
-                logger.info(f"Promoted: {policy_summary.promoted}", indent=3)
-                logger.info(f"Demoted: {policy_summary.demoted}", indent=3)
-                logger.info(f"Excluded by policy: {policy_summary.excluded_by_policy}", indent=3)
-                logger.info(f"Dropped duplicate 24-bit Vinyl: {policy_summary.duplicate_24bit}", indent=3)
-                logger.info(f"Suppressed total: {policy_summary.suppressed_total}", indent=3)
+                for line in policy_summary.lines():
+                    logger.info(line, indent=3)
             logger.get_logger().log(f"Output mirrored to {log_path}", "[INFO] ")
             logger.get_logger().close()
 

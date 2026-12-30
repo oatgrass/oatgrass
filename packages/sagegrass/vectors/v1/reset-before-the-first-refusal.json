@@ -1,0 +1,67 @@
+{
+  "protocol": "1.0",
+  "about": "A reset also covers calls that are out on a service with no slowdown yet: their refusal causes a pause but no slowdown.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": false,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "cost": 0,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "reset",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": [
+        false,
+        false
+      ]
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 5,
+      "expect": 6.0
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "burst": 1,
+        "refusals": 0
+      }
+    ]
+  }
+}

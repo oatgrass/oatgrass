@@ -1,0 +1,120 @@
+{
+  "protocol": "1.0",
+  "about": "The trial call is refused: the next pause is longer, and another trial follows it.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sql",
+      "sql": [
+        "INSERT INTO services (service, domain, burst, refusals, last_burst, quiet_since, quiet_needed, pause_until, pause_reason, trial_until) VALUES ('red', 'red.example', 4, 4, 100, 160, 3600, 160, 'refusal', 100)"
+      ]
+    },
+    {
+      "at": 160,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 160.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 5,
+      "expect": 120.0
+    },
+    {
+      "at": 280,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 280.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 281,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "trial"
+      }
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "refusals": 5,
+        "burst": 5,
+        "trial_attempt": "2"
+      }
+    ]
+  }
+}

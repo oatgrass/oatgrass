@@ -1,0 +1,187 @@
+{
+  "protocol": "1.0",
+  "about": "The cost list takes four seconds to arrive, so the stored length is 64 seconds. The service charges the expensive call before 160, but writes its reply after a cheaper call has begun the next window. Both replies show the same balance. Adding the earlier call's price to it would allow a third top10 call on an empty budget.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "endpoint",
+      "cost": 1000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 159,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "get_user_notifications",
+      "cost": 40000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 161.1,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "artist",
+      "cost": 2000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 161.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 58000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 161.3,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 58000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 223,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 223.1,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 226,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 226.1,
+      "client": "a",
+      "do": "report",
+      "attempt": "5",
+      "outcome": "accepted"
+    },
+    {
+      "at": 229,
+      "client": "a",
+      "do": "ask",
+      "attempt": "6",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "balance": 0
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 60000,
+        "capacity_exact": 1,
+        "balance": 0
+      }
+    ]
+  }
+}

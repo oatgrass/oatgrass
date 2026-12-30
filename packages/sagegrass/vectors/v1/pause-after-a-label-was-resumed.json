@@ -1,0 +1,60 @@
+{
+  "protocol": "1.0",
+  "about": "A script's own label is paused and resumed while another service is paused. A later pause of its service still applies to the label.",
+  "steps": [
+    {
+      "at": 1,
+      "client": "a",
+      "do": "pause",
+      "name": "ops"
+    },
+    {
+      "at": 2,
+      "client": "a",
+      "do": "pause",
+      "name": "my-red",
+      "service": "red"
+    },
+    {
+      "at": 3,
+      "client": "a",
+      "do": "resume",
+      "name": "my-red",
+      "service": "red"
+    },
+    {
+      "at": 4,
+      "client": "a",
+      "do": "is_paused",
+      "service": "red",
+      "label": "my-red",
+      "expect": false
+    },
+    {
+      "at": 5,
+      "client": "a",
+      "do": "pause",
+      "name": "red"
+    },
+    {
+      "at": 6,
+      "client": "a",
+      "do": "is_paused",
+      "service": "red",
+      "label": "my-red",
+      "expect": true
+    }
+  ],
+  "rows": {
+    "pauses": [
+      {
+        "name": "ops",
+        "paused": 1
+      },
+      {
+        "name": "red",
+        "paused": 1
+      }
+    ]
+  }
+}

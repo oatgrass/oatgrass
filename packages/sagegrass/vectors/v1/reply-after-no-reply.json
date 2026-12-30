@@ -1,0 +1,118 @@
+{
+  "protocol": "1.0",
+  "about": "A script reports that no reply came, and then the reply arrives. Its figures settle the call, which is no longer deducted when the window renews. The pause stays.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 130,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    },
+    {
+      "at": 140,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "no_reply",
+      "expect": 21.2
+    },
+    {
+      "at": 141,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 19,
+        "total": 2
+      },
+      "expect": 20.2
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 50000
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "accepted"
+      },
+      {
+        "id": "2",
+        "outcome": "accepted",
+        "reported": 140
+      },
+      {
+        "id": "3",
+        "outcome": null
+      }
+    ]
+  }
+}

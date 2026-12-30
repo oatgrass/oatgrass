@@ -1,0 +1,117 @@
+{
+  "protocol": "1.0",
+  "about": "Two missing reports and then one that comes: the count starts again.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 180,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 11.0
+      }
+    },
+    {
+      "at": 191,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 191.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 193,
+      "client": "a",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "sessions": [
+      {
+        "unreported": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,176 @@
+{
+  "protocol": "1.0",
+  "about": "A call was refused, so its price may have gone up, and the list can't be fetched. The old price is in doubt. The next call waits for a fresh window and goes alone, as if its price weren't known.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 130, 60)",
+      "INSERT INTO cost_lists (service, host, costs, expires, failures) VALUES ('ops', 'ops.example', '{\"browse\": 10000, \"endpoint\": 1000}', 3000, 2)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 10000
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "info": {
+        "balance": -1000,
+        "ttl": 30,
+        "total": 5
+      },
+      "retry_after": 30
+    },
+    {
+      "at": 131.2,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 131.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 131.5,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-2",
+      "answered": true
+    },
+    {
+      "at": 133,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 192,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 192.6,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": null
+      }
+    },
+    {
+      "at": 192.8,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 44000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 195,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    }
+  ]
+}

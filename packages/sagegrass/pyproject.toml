@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sagegrass"
+dynamic = ["version"]
+description = "Shared rate limiting for scripts that call Gazelle trackers and Discogs"
+# The short page, not the guide: GitHub and PyPI both show it. The guide and the protocol are in the library's "docs" folder.
+readme = "README.md"
+requires-python = ">=3.10"
+license = "0BSD"
+license-files = ["LICENSE"]
+authors = [{ name = "Oatgrass Workshop" }]
+keywords = ["gazelle", "rate-limit", "api", "pacing"]
+dependencies = []
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Repository = "https://github.com/oatgrass/oatgrass"
+Issues = "https://github.com/oatgrass/oatgrass/issues"
+Protocol = "https://github.com/oatgrass/oatgrass/blob/main/packages/sagegrass/src/sagegrass/docs/sagegrass-protocol-v1-definition.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "sagegrass.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+# "docs" holds no code, so it isn't a package
+namespaces = false
+
+[tool.setuptools.package-data]
+sagegrass = ["py.typed", "docs/*.md"]

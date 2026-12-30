@@ -1,29 +1,35 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "oatgrass"
-version = "0.6.0"
-description = "Oatgrass - feed the gazelles"
+version = "0.8.0"
+description = "Find cross-upload candidates between Gazelle music trackers"
+readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license = "0BSD"
+license-files = ["LICENSE"]
 authors = [
-  { name = "Oatgrass Contributors" }
+  { name = "Oatgrass Workshop" }
 ]
 dependencies = [
   "rich>=13.0.0",
-  "aiohttp>=3.8.0",
+  "aiohttp>=3.10",
   "pydantic>=2.0.0",
   "tomli>=2.0.0; python_version < '3.11'",
+  # Shared pacing library, developed in packages/sagegrass.
+  "sagegrass>=1.0,<2",
 ]
+
+[project.urls]
+Repository = "https://github.com/oatgrass/oatgrass"
 
 [project.scripts]
 oatgrass = "oatgrass.cli:main"
+
 
 [tool.setuptools.packages.find]
 include = ["oatgrass*"]
 exclude = ["dev*", "docs*", "output*", "reference*", "scripts*", "tests*", "tmp*"]
 
-[tool.setuptools.data-files]
-"." = ["SPIGOT-v0.md"]

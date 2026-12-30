@@ -1,0 +1,17 @@
+{
+  "protocol": "1.0",
+  "about": "A file with a table missing can't be used, and is not repaired.",
+  "start": {
+    "sql": [
+      "DROP TABLE attempts"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "join",
+      "error": true
+    }
+  ]
+}

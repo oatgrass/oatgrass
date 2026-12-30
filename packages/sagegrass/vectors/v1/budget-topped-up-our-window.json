@@ -1,0 +1,133 @@
+{
+  "protocol": "1.0",
+  "about": "A call without figures begins a window, and takes 1.4 s to arrive. The service's window begins that much later than ours, and a call that arrives in the second when it ends gets what is left of it as well. So the next window waits for that second to pass, and no wrong capacity is learned.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 0, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 161,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 161,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 161,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 40000,
+      "expect": {
+        "go": true,
+        "balance": 20000
+      }
+    },
+    {
+      "at": 162.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 222,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 2.5
+      }
+    },
+    {
+      "at": 224.4,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 224.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 224.7,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 30000,
+        "ttl": 60,
+        "total": 1
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 60000,
+        "capacity_exact": 1
+      }
+    ]
+  }
+}

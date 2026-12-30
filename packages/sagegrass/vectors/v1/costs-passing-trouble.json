@@ -1,0 +1,109 @@
+{
+  "protocol": "1.0",
+  "about": "A request for the list that fails in passing doesn't count towards the 10 minutes. Another try is allowed after 5 seconds.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "not_sent"
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-1",
+      "answered": false
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "costs",
+        "wait_seconds": 4.0
+      }
+    },
+    {
+      "at": 106,
+      "client": "b",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    }
+  ],
+  "rows": {
+    "cost_lists": [
+      {
+        "failures": 0
+      }
+    ]
+  }
+}

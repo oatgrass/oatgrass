@@ -1,0 +1,118 @@
+{
+  "protocol": "1.0",
+  "about": "A figure with `total` 0 is about another budget, or about none: the service didn't charge the call to this account, because it refused the login, for one. Nothing is learned from it.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "old key",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 20000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 110,
+      "client": "old key",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 10000
+      }
+    },
+    {
+      "at": 110.2,
+      "client": "old key",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 60000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 112,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "balance": 10000
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "balance": 10000,
+        "window_ends": 160.2,
+        "capacity": 60000,
+        "capacity_exact": 1
+      }
+    ]
+  }
+}

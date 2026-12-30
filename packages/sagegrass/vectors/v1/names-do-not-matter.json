@@ -1,0 +1,40 @@
+{
+  "protocol": "1.0",
+  "about": "A fork is treated like any other library: only its protocol number counts.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "fork",
+      "library": [
+        "sagegrass-NT",
+        "1.4.1"
+      ],
+      "do": "join"
+    },
+    {
+      "at": 100,
+      "client": "ours",
+      "do": "join"
+    },
+    {
+      "at": 101,
+      "client": "ours",
+      "do": "agreed_protocol",
+      "expect": "1.0"
+    }
+  ],
+  "rows": {
+    "sessions": [
+      {
+        "id": "fork",
+        "library": "sagegrass-NT",
+        "library_version": "1.4.1",
+        "protocol": "1.0"
+      },
+      {
+        "id": "ours",
+        "protocol": "1.0"
+      }
+    ]
+  }
+}

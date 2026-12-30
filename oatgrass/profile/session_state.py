@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 
 from oatgrass.profile.retriever import ListType, ProfileTorrent
 
@@ -11,7 +10,6 @@ from oatgrass.profile.retriever import ListType, ProfileTorrent
 @dataclass
 class ProfileSessionState:
     tracker_key: str | None = None
-    fetched_at: datetime | None = None
     lists: dict[tuple[str, ListType], list[ProfileTorrent]] = field(default_factory=dict)
 
     def set_snapshot(self, tracker_key: str, lists: dict[ListType, list[ProfileTorrent]]) -> None:
@@ -22,10 +20,6 @@ class ProfileSessionState:
             self.lists.pop(key, None)
         for list_type, entries in lists.items():
             self.lists[(normalized_tracker, list_type)] = list(entries)
-        self.fetched_at = datetime.now()
-
-    def is_empty(self) -> bool:
-        return not self.lists
 
     def has_list(self, tracker_key: str, list_type: ListType) -> bool:
         return bool(self.lists.get((tracker_key.lower(), list_type)))
