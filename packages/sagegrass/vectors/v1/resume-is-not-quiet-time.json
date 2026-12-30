@@ -1,0 +1,132 @@
+{
+  "protocol": "1.0",
+  "about": "Time paused by hand isn't quiet time: after resuming, a slowdown needs its 5 quiet minutes from then on.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 9,
+      "expect": 10.0
+    },
+    {
+      "at": 120,
+      "client": "a",
+      "do": "pause",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 500,
+      "client": "a",
+      "do": "resume",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 500,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 500,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 501,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 3.0
+      }
+    },
+    {
+      "at": 800,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 800,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 801,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 1.0
+      }
+    }
+  ]
+}

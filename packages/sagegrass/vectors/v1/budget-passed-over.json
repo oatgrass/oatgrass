@@ -1,0 +1,196 @@
+{
+  "protocol": "1.0",
+  "about": "A call that doesn't fit is passed over until the window renews. Then its place in line counts again.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 45000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 15000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "ask",
+      "attempt": "big",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 2000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 13000,
+        "ttl": 58,
+        "total": 2
+      }
+    },
+    {
+      "at": 159.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "big",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 159.6,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 159.7,
+      "client": "b",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 3000,
+        "ttl": 1,
+        "total": 3
+      }
+    },
+    {
+      "at": 159.8,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 161.8,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 161.8,
+      "client": "a",
+      "do": "ask",
+      "attempt": "big",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

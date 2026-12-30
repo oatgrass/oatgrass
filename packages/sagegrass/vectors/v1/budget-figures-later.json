@@ -1,0 +1,164 @@
+{
+  "protocol": "1.0",
+  "about": "A later report with the figures settles its call, and one without them after that changes nothing. Only the call that never had figures stays deducted when the window renews.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 150,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 150.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 151,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 20000
+      }
+    },
+    {
+      "at": 151.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 151.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 30000,
+        "ttl": 9,
+        "total": 2
+      }
+    },
+    {
+      "at": 151.7,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 161.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "accepted"
+      },
+      {
+        "id": "2",
+        "outcome": "accepted"
+      },
+      {
+        "id": "3",
+        "outcome": "no_figures"
+      },
+      {
+        "id": "4",
+        "outcome": null
+      }
+    ]
+  }
+}

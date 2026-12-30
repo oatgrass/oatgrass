@@ -1,0 +1,135 @@
+{
+  "protocol": "1.0",
+  "about": "The trial times out. Its late acceptance during the pause cannot cancel the replacement trial.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sql",
+      "sql": [
+        "INSERT INTO services (service, domain, burst, refusals, last_burst, quiet_since, quiet_needed, pause_until, pause_reason, trial_until) VALUES ('red', 'red.example', 4, 4, 100, 160, 3600, 160, 'refusal', 100)"
+      ]
+    },
+    {
+      "at": 160,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 219.9,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "trial"
+      }
+    },
+    {
+      "at": 220,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 11.0
+      }
+    },
+    {
+      "at": 225,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 231,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 239,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "trial",
+        "wait_seconds": 52.0
+      }
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "refusals": 4,
+        "trial_attempt": "2",
+        "trial_until": 291.0
+      }
+    ]
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "protocol": "1.0",
+  "about": "The shared file was deleted while a call was out, so the call has no row. Its refusal still pauses the service, but doesn't slow it down. Any other report of such a call does nothing.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": false
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "gone-1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "outcome": "accepted",
+      "expect": 0.0
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "gone-2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "outcome": "refused",
+      "retry_after": 300,
+      "expect": 301.0
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": false
+      }
+    },
+    {
+      "at": 101,
+      "client": "b",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "cost": 0,
+      "expect": {
+        "go": false,
+        "wait_seconds": 300.0,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "report",
+      "attempt": "gone-3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "outcome": "refused",
+      "expect": 299.0
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "pause_until": 401.0,
+        "pause_reason": "refusal",
+        "refusals": 0
+      }
+    ]
+  }
+}

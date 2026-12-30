@@ -1,0 +1,199 @@
+{
+  "protocol": "1.0",
+  "about": "With --slow 4, Sagegrass's share is 15,000. A 20,000 call goes only at the start of a window, and the next such call sits out a whole window. Ordinary calls carry on.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "total": 4,
+      "unseen": 3,
+      "expect": [
+        4,
+        3,
+        false
+      ]
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "ask",
+      "attempt": "big1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 111,
+      "client": "b",
+      "do": "ask",
+      "attempt": "big2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 161.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "big1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    },
+    {
+      "at": 161.7,
+      "client": "a",
+      "do": "report",
+      "attempt": "big1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 223,
+      "client": "b",
+      "do": "ask",
+      "attempt": "big2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 223,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 50000
+      }
+    },
+    {
+      "at": 223.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 284.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "big2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    }
+  ]
+}

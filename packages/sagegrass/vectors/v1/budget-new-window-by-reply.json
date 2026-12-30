@@ -1,0 +1,115 @@
+{
+  "protocol": "1.0",
+  "about": "The same when a reply, not our clock, shows the new window.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 159,
+      "client": "a",
+      "do": "ask",
+      "attempt": "slow",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 160.3,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 20000
+      }
+    },
+    {
+      "at": 160.5,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "balance": 30000,
+        "window_ends": 220.5,
+        "capacity": 60000
+      }
+    ]
+  }
+}

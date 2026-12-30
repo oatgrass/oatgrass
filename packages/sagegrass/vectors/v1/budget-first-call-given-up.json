@@ -1,0 +1,88 @@
+{
+  "protocol": "1.0",
+  "about": "Nothing is known, and the script of the first call ends without a report. A sent call without a known window length is needed for 62 s. After 60 s it is given up: its outcome is `no_reply`, and it is no longer in `first_attempt`.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 160.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "first_attempt": null,
+        "first_until": null,
+        "balance": null
+      }
+    ],
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "no_reply",
+        "reported": null,
+        "counts_until": 162.0
+      },
+      {
+        "id": "2",
+        "sent": null
+      }
+    ]
+  }
+}

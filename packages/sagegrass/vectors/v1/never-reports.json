@@ -1,0 +1,188 @@
+{
+  "protocol": "1.0",
+  "about": "A session leaves three calls in a row without a report for 60 seconds. Its next call is refused. Another session carries on, and a late report ends it.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 163,
+      "client": "b",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 11.0
+      }
+    },
+    {
+      "at": 164,
+      "client": "a",
+      "do": "next",
+      "attempt": "5",
+      "list_attempt": "list-5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "error": "unreported"
+    },
+    {
+      "at": 175,
+      "client": "b",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 175.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 176,
+      "client": "a",
+      "do": "next",
+      "attempt": "5",
+      "list_attempt": "list-5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "error": "unreported"
+    },
+    {
+      "at": 177,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 177.5,
+      "client": "a",
+      "do": "next",
+      "attempt": "6",
+      "list_attempt": "list-6",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "sessions": [
+      {
+        "id": "a",
+        "unreported": 0
+      },
+      {
+        "id": "b",
+        "unreported": 0
+      }
+    ]
+  }
+}

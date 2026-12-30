@@ -1,0 +1,198 @@
+{
+  "protocol": "1.0",
+  "about": "The service gives 200 units for 120 s. Both numbers come from its replies, and are used again for a window whose replies have no figures.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 100,
+        "ttl": 120,
+        "total": 1
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 0,
+        "ttl": 119,
+        "total": 2
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 59.0
+      }
+    },
+    {
+      "at": 221,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true,
+        "balance": 100
+      }
+    },
+    {
+      "at": 222,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 223,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 224,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 300,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 44.0
+      }
+    },
+    {
+      "at": 343.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 0.5
+      }
+    },
+    {
+      "at": 344,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 100,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 200,
+        "capacity_exact": 1,
+        "window_length": 120
+      }
+    ]
+  }
+}

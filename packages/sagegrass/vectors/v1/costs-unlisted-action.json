@@ -1,0 +1,187 @@
+{
+  "protocol": "1.0",
+  "about": "An action that isn't on the list causes one new fetch, at most once an hour. A list less than a minute old isn't fetched again.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "cost": 1000,
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000,
+        "index": 20000
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "error": "not_listed"
+    },
+    {
+      "at": 200,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 200.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted",
+      "cost": 1000,
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 200.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000,
+        "index": 20000
+      }
+    },
+    {
+      "at": 201,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "error": "not_listed"
+    },
+    {
+      "at": 900,
+      "client": "b",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "new",
+      "error": "not_listed"
+    },
+    {
+      "at": 901,
+      "client": "b",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 10000
+      }
+    }
+  ]
+}

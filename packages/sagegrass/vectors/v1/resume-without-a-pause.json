@@ -1,0 +1,56 @@
+{
+  "protocol": "1.0",
+  "about": "Resuming what isn't paused writes nothing. An entry would exempt that script from a pause made later.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "pause",
+      "name": "ops",
+      "expect": true
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "resume",
+      "name": "my-red",
+      "service": "red",
+      "expect": false
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "pause",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "is_paused",
+      "service": "red",
+      "label": "my-red",
+      "expect": true
+    },
+    {
+      "at": 104,
+      "client": "a",
+      "do": "pause",
+      "name": "my-red",
+      "service": "red",
+      "expect": false
+    }
+  ],
+  "rows": {
+    "pauses": [
+      {
+        "name": "ops",
+        "paused": 1
+      },
+      {
+        "name": "red",
+        "paused": 1
+      }
+    ]
+  }
+}

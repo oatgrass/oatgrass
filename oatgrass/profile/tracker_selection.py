@@ -6,7 +6,11 @@ from oatgrass.config import OatgrassConfig, TrackerConfig
 
 
 def configured_profile_trackers(config: OatgrassConfig) -> list[tuple[str, TrackerConfig]]:
-    return [(key, tracker) for key, tracker in config.trackers.items() if tracker.api_key]
+    """Those with a key, any with ``like`` last, so that none of them is the default."""
+    return sorted(
+        ((key, tracker) for key, tracker in config.trackers.items() if tracker.api_key),
+        key=lambda item: item[1].like is not None,
+    )
 
 
 def resolve_profile_tracker(

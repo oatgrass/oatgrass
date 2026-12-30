@@ -1,0 +1,147 @@
+{
+  "protocol": "1.0",
+  "about": "A call is charged in one window, and its reply is written after another session's call has begun the next. The reply's figures are about the new window: 30,000 left after one call, which wasn't this one. So they show no capacity, and a call for 40,000 isn't refused for good.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 50000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 159,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 1500,
+      "expect": {
+        "go": true,
+        "balance": 48500
+      }
+    },
+    {
+      "at": 161,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 163,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 30000,
+        "ttl": 58,
+        "total": 1
+      }
+    },
+    {
+      "at": 164,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "balance": 28500
+      }
+    },
+    {
+      "at": 164.5,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 224,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 227,
+      "client": "b",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 40000,
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 60000,
+        "capacity_exact": 1
+      }
+    ]
+  }
+}

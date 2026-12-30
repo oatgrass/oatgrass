@@ -1,0 +1,220 @@
+{
+  "protocol": "1.0",
+  "about": "A call is charged in one window, and the service writes the reply when that window is over. That begins the next window, with `total` 0. A call 30 s later is the first to be charged there, so its reply has `total` 1 and a `ttl` of only 30 s. The service's windows are no shorter for that, and two calls without figures must still fill a whole one.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 50000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 158,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 158,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 158,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 60000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 192,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 50000
+      }
+    },
+    {
+      "at": 192.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 30,
+        "total": 1
+      }
+    },
+    {
+      "at": 253,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 253.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 254,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 254.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 285,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 314.9,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 315.3,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "top10",
+      "cost": 30000,
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "window_length": 60,
+        "capacity": 60000
+      }
+    ],
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "not_counted"
+      },
+      {
+        "id": "2",
+        "outcome": "accepted"
+      },
+      {
+        "id": "3",
+        "outcome": "no_figures"
+      },
+      {
+        "id": "4",
+        "outcome": "no_figures"
+      },
+      {
+        "id": "5",
+        "outcome": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,188 @@
+{
+  "protocol": "1.0",
+  "about": "A pause by hand holds a waiting call and nothing else is lost: its place in line is kept.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 100.7,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 101,
+      "client": "b",
+      "do": "pause",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "manual",
+        "wait_seconds": null
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "manual",
+        "wait_seconds": null
+      }
+    },
+    {
+      "at": 500,
+      "client": "b",
+      "do": "resume",
+      "expect": true
+    },
+    {
+      "at": 500,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 500.1,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 501,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 502,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 502,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

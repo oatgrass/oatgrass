@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import itertools
+import math
 import time
 import urllib.parse
 from typing import Optional
@@ -12,59 +14,116 @@ import aiohttp
 
 from oatgrass.__version__ import __version__
 from oatgrass import logger
-from oatgrass.progress_timing import build_task_timing_phrase
+from oatgrass.activity import activity
+from oatgrass.http_session import once_only_session
+from oatgrass.redaction import register_secret
+from oatgrass.progress_timing import TICKER_INTERVAL_SECONDS, build_task_timing_phrase
+from oatgrass.wait_notice import IN_FLIGHT_NOTICE_GRACE_SECONDS, WaitNotice
 from oatgrass.rate_limits import (
+    DISCOGS_BASE_URL,
     DISCOGS_MAX_CONCURRENT_REQUESTS,
-    DISCOGS_MIN_INTERVAL_SECONDS,
-    compute_throttle_retry_delay,
-    get_effective_interval,
+    show_notices,
+    wait_for_turn,
 )
+from oatgrass.search.resilience import MAX_ATTEMPTS, never_sent
 
 
 class DiscogsService:
     """Minimal Discogs client for artist ANV lookups."""
     
-    def __init__(self, token: str, user_agent: str = f"Oatgrass/{__version__}"):
+    def __init__(self, token: str):
+        register_secret(token)
         self.token = token
-        self.user_agent = user_agent
-        self.base_url = "https://api.discogs.com"
+        self.base_url = DISCOGS_BASE_URL
         self.rate_limit = asyncio.Semaphore(DISCOGS_MAX_CONCURRENT_REQUESTS)
-        self.last_request = 0
         self.headers = {
             "Authorization": f"Discogs token={self.token}",
-            "User-Agent": self.user_agent
+            "User-Agent": f"Oatgrass/{__version__}",
         }
     
-    async def _make_request(self, endpoint: str) -> dict:
-        """Make rate-limited request to Discogs API."""
+    async def get_identity(self) -> dict:
+        """The user this token belongs to. A refusal is raised, not waited out."""
+        return await self._make_request("/oauth/identity", retry_refusals=False)
+
+    async def _make_request(self, endpoint: str, *, retry_refusals: bool = True) -> dict:
+        """Make a Discogs API request, paced through the shared state (Sagegrass)."""
         timeout = aiohttp.ClientTimeout(total=30)
-        while True:
+        for attempt in itertools.count(1):
             async with self.rate_limit:
-                now = time.time()
-                min_interval = get_effective_interval(DISCOGS_MIN_INTERVAL_SECONDS)
-                if now - self.last_request < min_interval:
-                    await asyncio.sleep(min_interval - (now - self.last_request))
+                with await wait_for_turn(self.base_url, "discogs", self._describe_endpoint(endpoint)) as ticket:
+                    try:
+                        async with once_only_session(timeout=timeout) as session:
+                            async with WaitNotice(
+                                self._reply_notice_text(endpoint),
+                                grace=IN_FLIGHT_NOTICE_GRACE_SECONDS,
+                                interval=TICKER_INTERVAL_SECONDS,
+                                on_enter=lambda: activity.begin(f"DISCOGS {self._describe_endpoint(endpoint)}"),
+                                on_exit=activity.end,
+                            ) as notice, session.get(
+                                f"{self.base_url}{endpoint}",
+                                headers=self.headers,
+                                allow_redirects=False,
+                            ) as response:
+                                headers = getattr(response, "headers", {})
+                                answer = ticket.observe(
+                                    status=response.status, retry_after=headers.get("Retry-After"), date=headers.get("Date"),
+                                    info={"used": headers.get("X-Discogs-Ratelimit-Used")},
+                                )
+                                show_notices(answer)
+                                if response.status == 429:
+                                    notice.stop()
+                                    delay = answer.wait_seconds or 0.0
+                                    logger.get_logger().api_throttle("DISCOGS", delay)
+                                    if attempt >= MAX_ATTEMPTS or not retry_refusals:
+                                        response.raise_for_status()
+                                    await self._sleep_with_notice(delay, endpoint)
+                                    continue
 
-                self.last_request = time.time()
+                                if response.status >= 300:
+                                    # raise_for_status() lets a redirect pass
+                                    raise aiohttp.ClientResponseError(
+                                        response.request_info, response.history,
+                                        status=response.status, message=response.reason or "", headers=response.headers,
+                                    )
+                                return await response.json()
+                    except aiohttp.ClientConnectionError as exc:
+                        if never_sent(exc):
+                            ticket.not_sent()
+                        raise
 
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(
-                        f"{self.base_url}{endpoint}",
-                        headers=self.headers
-                    ) as response:
-                        if response.status == 429:
-                            logger.get_logger().api_throttle("DISCOGS")
-                            delay = compute_throttle_retry_delay(
-                                retry_after=response.headers.get("Retry-After"),
-                                effective_min_interval=min_interval,
-                                fallback_delay=60.0,
-                            )
-                            await asyncio.sleep(delay)
-                            continue
+    @staticmethod
+    def _describe_endpoint(endpoint: str) -> str:
+        """The path only ("database/search"), never the query: it holds artist names."""
+        return endpoint.split("?", 1)[0].strip("/") or "request"
 
-                        response.raise_for_status()
-                        return await response.json()
-    
+    def _reply_notice_text(self, endpoint: str):
+        what = self._describe_endpoint(endpoint)
+
+        def _render(elapsed: int) -> str:
+            return f"[DISCOGS] {what} — waiting for reply, {elapsed}s so far"
+
+        return _render
+
+    async def _sleep_with_notice(self, delay: float, endpoint: str = "") -> None:
+        """The 429 back-off sleep, with a visible countdown instead of silence.
+
+        Still a single asyncio.sleep(delay): the countdown runs beside it.
+        """
+
+        def _render(elapsed: int) -> str:
+            remaining = max(0, math.ceil(delay - elapsed))
+            return f"[DISCOGS] rate limited, retrying in {remaining}s"
+
+        async with WaitNotice(
+            _render,
+            grace=0.0,
+            interval=TICKER_INTERVAL_SECONDS,
+            immediate=True,
+            on_enter=lambda: activity.backoff(f"DISCOGS {self._describe_endpoint(endpoint)}", delay, "rate limited"),
+            on_exit=activity.end,
+        ):
+            await asyncio.sleep(delay)
+
     async def get_artist_variations(
         self,
         artist: str,
@@ -82,6 +141,9 @@ class DiscogsService:
         if not result.get('results'):
             return []
         
+        def similarity(name: str) -> float:
+            return difflib.SequenceMatcher(None, artist.lower(), name.lower()).ratio()
+
         # Find best match in top 3 by difflib similarity
         # NOTE: We don't trust Discogs search ranking (as of 2025). Example:
         # Query "Maalem John Doe" returns:
@@ -103,7 +165,7 @@ class DiscogsService:
                     completed=idx - 1,
                     started_at=started_at,
                 )
-                log.status(f"[Artist match {idx} of {len(top_results)}] —— {timing_phrase}")
+                log.status(f"[Artist match {idx} of {len(top_results)}] · {timing_phrase}")
 
                 artist_id = search_result['id']
                 artist_data = await self._make_request(f"/artists/{artist_id}")
@@ -115,14 +177,11 @@ class DiscogsService:
                 if canonical.lower() == artist.lower() or any(anv.lower() == artist.lower() for anv in anvs):
                     ratio = 1.0
                 else:
-                    ratio = difflib.SequenceMatcher(None, artist.lower(), canonical.lower()).ratio()
+                    ratio = similarity(canonical)
 
                 candidates.append((ratio, artist_data))
         finally:
             log.clear_status()
-        
-        if not candidates:
-            return []
         
         # Get best match
         best_artist = max(candidates, key=lambda x: x[0])[1]
@@ -134,11 +193,10 @@ class DiscogsService:
         
         # Add best ANV by difflib similarity
         anvs = best_artist.get('namevariations', [])
-        if anvs:
-            filtered = [anv for anv in anvs if anv.isascii() and abs(len(anv) - len(artist)) <= 10]
-            if filtered:
-                best_anv = max(filtered, key=lambda x: difflib.SequenceMatcher(None, artist.lower(), x.lower()).ratio())
-                if difflib.SequenceMatcher(None, artist.lower(), best_anv.lower()).ratio() >= 0.8:
-                    variations.append(best_anv)
+        filtered = [anv for anv in anvs or [] if anv.isascii() and abs(len(anv) - len(artist)) <= 10]
+        if filtered:
+            best_anv = max(filtered, key=similarity)
+            if similarity(best_anv) >= 0.8:
+                variations.append(best_anv)
         
         return variations

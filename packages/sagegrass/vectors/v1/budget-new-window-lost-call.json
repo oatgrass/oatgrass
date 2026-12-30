@@ -1,0 +1,132 @@
+{
+  "protocol": "1.0",
+  "about": "A reply shows that a new window has begun. A call without figures may have been charged to it, so it stays deducted.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 159.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 160.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 10000
+      }
+    },
+    {
+      "at": 160.6,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 161,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 161.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 10000
+      }
+    },
+    {
+      "at": 162.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "balance": 10000
+      }
+    }
+  ]
+}

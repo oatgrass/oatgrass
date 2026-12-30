@@ -1,0 +1,19 @@
+{
+  "protocol": "1.0",
+  "about": "A delayed report puts the end of the window at 285.5. The call sent at 225 may have reached OPS in the next window. When B discovers the loss at 285, it must wait 61 seconds even though the stored window has only half a second left.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 0, 60000, 1, 169, 60)"
+    ]
+  },
+  "steps": [
+    {"at": 170, "client": "a", "do": "limits", "scope": {"service": "ops", "domain": "ops.example"}, "limits": {"spacing": 2.05, "requests": 5, "seconds": 10, "charged": true}},
+    {"at": 170, "client": "b", "do": "limits", "scope": {"service": "ops", "domain": "ops.example"}, "limits": {"spacing": 2.05, "requests": 5, "seconds": 10, "charged": true}},
+    {"at": 170, "client": "b", "do": "ask", "attempt": "first", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true}},
+    {"at": 225, "client": "a", "do": "ask", "attempt": "lost", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 40000, "expect": {"go": true}},
+    {"at": 225.5, "client": "b", "do": "report", "attempt": "first", "outcome": "accepted", "info": {"balance": 50000, "ttl": 60, "total": 1}},
+    {"at": 285, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 40000, "expect": {"go": false, "reason": "limit", "wait_seconds": 61.0}},
+    {"at": 286.5, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 40000, "expect": {"go": false, "wait_seconds": 59.5}},
+    {"at": 346, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 40000, "expect": {"go": true, "balance": 20000}}
+  ]
+}

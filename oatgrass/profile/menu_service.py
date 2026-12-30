@@ -52,7 +52,7 @@ def build_profile_summary(list_type: ListType, entries: Iterable[ProfileTorrent]
         list_type=list_type,
         count=len(items),
         total_size=total_size,
-        first_three=preview[:3],
+        first_three=preview,
     )
 
 
@@ -77,19 +77,17 @@ class ProfileMenuService:
         retriever_factory: Callable[[TrackerConfig], ProfileRetriever] | None = None,
     ) -> None:
         self.tracker = tracker
-        self._retriever_factory = retriever_factory or ProfileRetriever
-        self._retriever = self._retriever_factory(tracker)
+        self._retriever = (retriever_factory or ProfileRetriever)(tracker)
 
     async def fetch_all_lists(self, list_types: Iterable[ListType] | None = None) -> dict[ListType, list[ProfileTorrent]]:
         selected = tuple(list_types) if list_types is not None else resolve_tracker_profile(self.tracker.name).list_types
-        total_tasks = len(selected)
         results: dict[ListType, list[ProfileTorrent]] = {}
         for idx, list_type in enumerate(selected, start=1):
             try:
                 results[list_type] = await self._retriever.fetch(
                     list_type,
                     task_index=idx,
-                    task_total=total_tasks,
+                    task_total=len(selected),
                 )
             except ClientResponseError as exc:
                 tracker_name = self.tracker.name.upper()

@@ -1,0 +1,198 @@
+{
+  "protocol": "1.0",
+  "about": "A call takes its place when it first asks, also if its price has to be fetched first. Another call that asked later doesn't get ahead meanwhile.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list"
+      }
+    },
+    {
+      "at": 100.1,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "costs"
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      },
+      "cost": 1000
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000
+      }
+    },
+    {
+      "at": 100.6,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 100.7,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 101,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call"
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call"
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "b",
+        "arrived": 100.1
+      },
+      {
+        "id": "list-1",
+        "arrived": 100.0
+      },
+      {
+        "id": "z",
+        "arrived": 100.0
+      }
+    ]
+  }
+}

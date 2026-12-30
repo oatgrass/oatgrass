@@ -1,0 +1,83 @@
+{
+  "protocol": "1.0",
+  "about": "Two sessions know different limits for one service: both keep to the stricter of each.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "old",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "new",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 101,
+      "client": "old",
+      "do": "common_limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": {
+        "spacing": 2.0,
+        "windows": [
+          [
+            5,
+            10.0
+          ],
+          [
+            10,
+            10.0
+          ]
+        ],
+        "charged": false,
+        "slows_down": false
+      }
+    },
+    {
+      "at": 102,
+      "client": "new",
+      "do": "leave"
+    },
+    {
+      "at": 103,
+      "client": "old",
+      "do": "common_limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "expect": {
+        "spacing": 2.0,
+        "windows": [
+          [
+            10,
+            10.0
+          ]
+        ],
+        "charged": false,
+        "slows_down": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "protocol": "1.0",
+  "about": "As in `window-begun-by-a-reply`, but the service writes the reply in the very second when the window ends, and adds the 20,000 units that were left. The next call in that window is its first, and still shows nothing about the capacity.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 20000, 60000, 1, 160, 60)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 159,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 159,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 6000,
+      "expect": {
+        "go": true,
+        "balance": 14000
+      }
+    },
+    {
+      "at": 160.4,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 80000,
+        "ttl": 60,
+        "total": 0
+      }
+    },
+    {
+      "at": 164,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 6000,
+      "expect": {
+        "go": true,
+        "balance": 54000
+      }
+    },
+    {
+      "at": 164.3,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 74000,
+        "ttl": 56,
+        "total": 1
+      }
+    },
+    {
+      "at": 226,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 70000,
+      "error": "costs_too_much"
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "balance": 54000,
+        "capacity": 60000,
+        "capacity_exact": 1,
+        "window_length": 60
+      }
+    ]
+  }
+}

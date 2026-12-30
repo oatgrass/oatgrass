@@ -1,0 +1,4 @@
+# What the source archive holds besides the library: all that a second implementation needs.
+recursive-include vectors *.json
+recursive-include tests *.py
+recursive-include examples *.py

@@ -1,0 +1,123 @@
+{
+  "protocol": "1.0",
+  "about": "After a single burst, 5 quiet minutes bring back the usual pace.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 9
+    },
+    {
+      "at": 409.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 409.9,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted"
+    },
+    {
+      "at": 414,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 414.1,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted"
+    },
+    {
+      "at": 415.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 0.5
+      }
+    },
+    {
+      "at": 416,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "refusals": 0,
+        "quiet_since": 414.1
+      }
+    ]
+  }
+}

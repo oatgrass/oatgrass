@@ -1,0 +1,212 @@
+{
+  "protocol": "1.0",
+  "about": "Two calls of one burst are refused: one step, and the longer pause. A late refusal from the same burst only lengthens it.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "c",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0,
+        "slows_down": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 104,
+      "client": "c",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 104.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 5,
+      "expect": 6.0
+    },
+    {
+      "at": 104.6,
+      "client": "b",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "refused",
+      "retry_after": 7,
+      "expect": 8.0
+    },
+    {
+      "at": 105,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal",
+        "wait_seconds": 7.6
+      }
+    },
+    {
+      "at": 106,
+      "client": "c",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "refused",
+      "retry_after": 9,
+      "expect": 10.0
+    },
+    {
+      "at": 115.9,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 116,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 116.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 118.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 1.5
+      }
+    },
+    {
+      "at": 120,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ],
+  "rows": {
+    "services": [
+      {
+        "burst": 1,
+        "refusals": 1,
+        "pause_until": 116.0,
+        "pause_reason": "refusal"
+      }
+    ]
+  }
+}

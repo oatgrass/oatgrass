@@ -1,0 +1,49 @@
+{
+  "protocol": "1.0",
+  "about": "Everyone follows the lowest v1.x among the running sessions, and a session that leaves no longer counts.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "new",
+      "protocol": "1.3",
+      "do": "join"
+    },
+    {
+      "at": 100,
+      "client": "old",
+      "protocol": "1.0",
+      "do": "join"
+    },
+    {
+      "at": 101,
+      "client": "new",
+      "protocol": "1.3",
+      "do": "agreed_protocol",
+      "expect": "1.0"
+    },
+    {
+      "at": 102,
+      "client": "odd",
+      "protocol": "2.0",
+      "do": "join"
+    },
+    {
+      "at": 103,
+      "client": "new",
+      "protocol": "1.3",
+      "do": "agreed_protocol",
+      "error": true
+    },
+    {
+      "at": 104,
+      "client": "odd",
+      "do": "leave"
+    },
+    {
+      "at": 105,
+      "client": "old",
+      "do": "agreed_protocol",
+      "expect": "1.0"
+    }
+  ]
+}

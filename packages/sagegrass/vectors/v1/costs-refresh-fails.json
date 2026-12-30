@@ -1,0 +1,158 @@
+{
+  "protocol": "1.0",
+  "about": "The hourly request for the list fails with a server error. The next request is another attempt, with an id of its own: one that was sent is never sent again.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 160, 60)",
+      "INSERT INTO cost_lists (service, host, costs, expires, missing_after) VALUES ('ops', 'ops.example', '{\"browse\": 10000, \"endpoint\": 1000}', 99, NULL)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "a",
+      "do": "costs_failed",
+      "attempt": "list-1",
+      "answered": true
+    },
+    {
+      "at": 106,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "error": "already_sent"
+    },
+    {
+      "at": 106,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 106.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 58000,
+        "ttl": 54,
+        "total": 2
+      }
+    },
+    {
+      "at": 106.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 10000,
+        "endpoint": 1000,
+        "index": 20000
+      }
+    },
+    {
+      "at": 107,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 10000,
+        "balance": 48000
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "sent": 107.0
+      },
+      {
+        "id": "list-1",
+        "sent": 100.0
+      },
+      {
+        "id": "list-2",
+        "sent": 106.0
+      }
+    ]
+  }
+}

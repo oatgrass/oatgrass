@@ -1,0 +1,196 @@
+{
+  "protocol": "1.0",
+  "about": "A slow reply puts our end of the window 6 s late, so the service charges two calls to its next window. Both replies are lost. The calls stay deducted when our window renews, until they are one window old. The slow reply shows only that a window lasts 60 to 66 s, and the longer one is taken.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 106,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 160.5,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 20000
+      }
+    },
+    {
+      "at": 161.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "no_reply",
+      "expect": 5.0
+    },
+    {
+      "at": 163,
+      "client": "b",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "no_reply",
+      "expect": 4.0
+    },
+    {
+      "at": 167,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 168,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "balance": 0
+      }
+    },
+    {
+      "at": 168.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted",
+      "info": {
+        "balance": 0,
+        "ttl": 52,
+        "total": 3
+      }
+    },
+    {
+      "at": 234,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 20000,
+      "expect": {
+        "go": true,
+        "balance": 40000
+      }
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "accepted"
+      },
+      {
+        "id": "2",
+        "outcome": "no_reply"
+      },
+      {
+        "id": "3",
+        "outcome": "no_reply"
+      },
+      {
+        "id": "4",
+        "outcome": "accepted"
+      },
+      {
+        "id": "5",
+        "outcome": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "protocol": "1.0",
+  "about": "An unknown budget allows only one outstanding call even after its 30-second reservation expires. A later queue timestamp cannot extend the reporting deadline. B detects the loss two seconds late and waits a full window plus one second from then.",
+  "steps": [
+    {"at": 100, "client": "a", "do": "limits", "scope": {"service": "ops", "domain": "ops.example"}, "limits": {"spacing": 2.05, "requests": 5, "seconds": 10, "charged": true}},
+    {"at": 100, "client": "b", "do": "limits", "scope": {"service": "ops", "domain": "ops.example"}, "limits": {"spacing": 2.05, "requests": 5, "seconds": 10, "charged": true}},
+    {"at": 100, "client": "a", "do": "ask", "attempt": "first", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 40000, "expect": {"go": true}},
+    {"at": 150, "client": "a", "do": "sql", "sql": ["UPDATE attempts SET asked = 150 WHERE id = 'first'"]},
+    {"at": 159, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 30000, "expect": {"go": false, "reason": "budget"}},
+    {"at": 162, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 30000, "expect": {"go": false, "reason": "limit", "wait_seconds": 61.0}},
+    {"at": 223, "client": "b", "do": "ask", "attempt": "next", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 30000, "expect": {"go": true}}
+  ]
+}

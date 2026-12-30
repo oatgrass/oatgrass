@@ -1,0 +1,169 @@
+{
+  "protocol": "1.0",
+  "about": "A head start moves a call forward by at most 60 s, so an earlier ordinary call still gets its turn.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "scan",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "quick",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s0",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 101,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 60,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 102,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 102,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 60,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 103,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 1000000,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 104,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 104,
+      "client": "quick",
+      "do": "ask",
+      "attempt": "q2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "head_start": 1000000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 106,
+      "client": "scan",
+      "do": "ask",
+      "attempt": "s1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

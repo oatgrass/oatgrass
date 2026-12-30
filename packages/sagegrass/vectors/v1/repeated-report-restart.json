@@ -1,0 +1,92 @@
+{
+  "protocol": "1.0",
+  "about": "A second report extends counts_until even without new figures. After a restart the full remaining 60 seconds must elapse.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "discogs",
+        "domain": "discogs.example"
+      },
+      "limits": {
+        "spacing": 2.4,
+        "requests": 25,
+        "seconds": 60
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "discogs",
+        "domain": "discogs.example"
+      },
+      "action": "search",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 1,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "discogs",
+        "domain": "discogs.example"
+      },
+      "limits": {
+        "spacing": 2.4,
+        "requests": 25,
+        "seconds": 60
+      }
+    },
+    {
+      "at": 55,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "discogs",
+        "domain": "discogs.example"
+      },
+      "action": "search",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 6.0
+      }
+    },
+    {
+      "at": 61,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "discogs",
+        "domain": "discogs.example"
+      },
+      "action": "search",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

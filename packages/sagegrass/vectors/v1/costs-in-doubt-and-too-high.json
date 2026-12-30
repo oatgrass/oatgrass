@@ -1,0 +1,119 @@
+{
+  "protocol": "1.0",
+  "about": "Prices are in doubt and the list can't be fetched. A call that costs more than a whole window holds is still rejected, and a costly one still keeps a whole window between itself and the last.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 90, 60)",
+      "INSERT INTO cost_lists (service, host, costs, expires, failures, ask_after) VALUES ('ops', 'ops.example', '{\"browse\": 10000, \"dear\": 40000, \"dearest\": 70000, \"endpoint\": 1000}', NULL, 3, 600)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "total": 2,
+      "unseen": 1
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "dearest",
+      "error": "costs_too_much"
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "dear",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 40000,
+        "balance": 20000
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 20000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "next",
+      "attempt": "3",
+      "list_attempt": "list-3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "dear",
+      "expect": {
+        "go": false,
+        "reason": "budget",
+        "wait_seconds": 58.0
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "next",
+      "attempt": "4",
+      "list_attempt": "list-4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": null
+      }
+    }
+  ]
+}

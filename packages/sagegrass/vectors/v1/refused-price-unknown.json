@@ -1,0 +1,107 @@
+{
+  "protocol": "1.0",
+  "about": "A refusal arrives after a timeout on a call with no known price. Its reply shows a higher balance than the stored one, which already has another call's cost taken off. The stored balance doesn't rise.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "outcome": "no_reply",
+      "expect": 61.0,
+      "attempt": "1"
+    },
+    {
+      "at": 163,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 163.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40000,
+        "ttl": 60,
+        "total": 2
+      }
+    },
+    {
+      "at": 166,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 167,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 5,
+      "info": {
+        "balance": 40000,
+        "ttl": 57,
+        "total": 3
+      },
+      "expect": 6.0
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "balance": 30000
+      }
+    ]
+  }
+}

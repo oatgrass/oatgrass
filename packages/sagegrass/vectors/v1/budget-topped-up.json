@@ -1,0 +1,176 @@
+{
+  "protocol": "1.0",
+  "about": "A call in the very second when a window ends finds what was left in it added to the next one. That is not the service's usual budget, so it isn't learned as the capacity. A window that a call of ours begins later does show a real increase.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 160.3,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 160.3,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 100000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 162,
+      "client": "a",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 90000,
+        "ttl": 59,
+        "total": 2
+      }
+    },
+    {
+      "at": 222,
+      "client": "a",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 50000
+      }
+    },
+    {
+      "at": 222,
+      "client": "a",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 290,
+      "client": "a",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 290,
+      "client": "a",
+      "do": "report",
+      "attempt": "5",
+      "outcome": "accepted",
+      "info": {
+        "balance": 80000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 351,
+      "client": "a",
+      "do": "ask",
+      "attempt": "6",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true,
+        "balance": 80000
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 90000,
+        "capacity_exact": 1
+      }
+    ]
+  }
+}

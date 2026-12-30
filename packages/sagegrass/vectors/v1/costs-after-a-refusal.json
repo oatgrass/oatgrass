@@ -1,0 +1,121 @@
+{
+  "protocol": "1.0",
+  "about": "A price went up, and a call was refused for it. The list is fetched again before the next call, although it isn't an hour old.",
+  "start": {
+    "sql": [
+      "INSERT INTO budgets (service, domain, balance, capacity, capacity_exact, window_ends, window_length) VALUES ('ops', 'ops.example', 60000, 60000, 1, 130, 60)",
+      "INSERT INTO cost_lists (service, host, costs, expires, missing_after) VALUES ('ops', 'ops.example', '{\"browse\": 10000, \"endpoint\": 1000}', 3000, NULL)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "next",
+      "attempt": "1",
+      "list_attempt": "list-1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call"
+      }
+    },
+    {
+      "at": 100.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "info": {
+        "balance": -1000,
+        "ttl": 30,
+        "total": 5
+      },
+      "retry_after": 30
+    },
+    {
+      "at": 131.2,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "list",
+        "cost": 1000
+      }
+    },
+    {
+      "at": 131.5,
+      "client": "a",
+      "do": "report",
+      "attempt": "list-2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 59000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 131.5,
+      "client": "a",
+      "do": "store_costs",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "costs": {
+        "browse": 16000,
+        "endpoint": 1000,
+        "index": 20000
+      }
+    },
+    {
+      "at": 132.2,
+      "client": "a",
+      "do": "next",
+      "attempt": "2",
+      "list_attempt": "list-2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "host": "ops.example",
+      "action": "browse",
+      "expect": {
+        "go": true,
+        "what": "call",
+        "cost": 16000,
+        "balance": 43000
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "protocol": "1.0",
+  "about": "A later report never turns a refusal into an accepted request.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": false,
+        "slows_down": false
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "cost": 0,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 5,
+      "expect": 6.0
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "expect": 5.0
+    }
+  ],
+  "rows": {
+    "attempts": [
+      {
+        "id": "1",
+        "outcome": "refused"
+      }
+    ]
+  }
+}

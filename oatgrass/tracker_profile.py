@@ -1,117 +1,53 @@
-"""Central tracker capability and policy definitions."""
+"""Central tracker capability and policy definitions.
+
+Pacing rules are not defined here: each tracker points at the Sagegrass
+library's profile for it (``sagegrass.profiles``), which holds the rules. The
+helpers below only read them, for display and Oatgrass's own decisions.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-
-OPS_PACING_SCHEME_2025 = "ops_pacing_scheme_2025"
-RED_PACING_SCHEME_2025 = "red_pacing_scheme_2025"
-
-
-@dataclass(frozen=True)
-class RateLimitRule:
-    requests: int
-    seconds: float
-
-
-@dataclass(frozen=True)
-class PacingLimit:
-    bucket_name: str
-    rule: RateLimitRule
-
-
-class PacingScheme:
-    scheme_id: str
-
-    def limits_for(self, profile: "TrackerProfile", action: str | None) -> tuple[PacingLimit, ...]:
-        raise NotImplementedError
-
-    def estimate_seconds_per_request(self, profile: "TrackerProfile", action: str | None) -> float | None:
-        """Steady-state interval this scheme's own rule implies for one
-        caller acting alone -- a floor, not a promise (ignores concurrent
-        participants and throttle backoff, both applied by the caller).
-        Default derives it straight from limits_for()'s rule(s), which is
-        correct for any simple rate-window scheme; a future scheme whose
-        pacing isn't shaped like "N requests per window" should override
-        this rather than force a fit."""
-        limits = self.limits_for(profile, action)
-        if not limits:
-            return None
-        return max(limit.rule.seconds / limit.rule.requests for limit in limits)
-
-
-class GlobalWindowPacingScheme(PacingScheme):
-    def __init__(self, scheme_id: str) -> None:
-        self.scheme_id = scheme_id
-
-    def limits_for(self, profile: "TrackerProfile", action: str | None) -> tuple[PacingLimit, ...]:
-        if profile.request_limit is None:
-            return ()
-        return (PacingLimit("default", RateLimitRule(profile.request_limit, profile.request_window_seconds)),)
-
-
-class SharedAjaxPacingScheme(PacingScheme):
-    def __init__(self, scheme_id: str) -> None:
-        self.scheme_id = scheme_id
-
-    def limits_for(self, profile: "TrackerProfile", action: str | None) -> tuple[PacingLimit, ...]:
-        normalized_action = (action or "").strip().lower()
-        rule = None
-        if profile.action_limits and normalized_action in profile.action_limits:
-            rule = profile.action_limits[normalized_action]
-        elif profile.request_limit is not None:
-            rule = RateLimitRule(profile.request_limit, profile.request_window_seconds)
-        if rule is None:
-            return ()
-        bucket = "ajax" if normalized_action in profile.shared_ajax_actions else "default"
-        return (PacingLimit(bucket, rule),)
+import sagegrass
+from sagegrass.profiles import Profile
 
 
 @dataclass(frozen=True)
 class TrackerProfile:
     list_types: tuple[str, ...]
-    request_limit: int | None
-    request_window_seconds: float = 10.0
-    pacing_scheme: str = RED_PACING_SCHEME_2025
-    action_limits: dict[str, RateLimitRule] | None = None
-    shared_ajax_actions: tuple[str, ...] = ()
+    pacing: Profile
     token_auth: bool = False
     group_policy_fields_complete: bool = False
+    # Artist names can end in a tag such as "(4)" that other trackers don't have.
+    tagged_artist_names: bool = False
+    # The tracker searched when none is named. None: ask, unless only one is possible.
+    default_target: str | None = None
+
+    @property
+    def charged(self) -> bool:
+        """True when the tracker charges calls by cost."""
+        return self.pacing.charged
 
 
 _TRACKER_PROFILES: dict[str, TrackerProfile] = {
     "ops": TrackerProfile(
         list_types=("snatched", "uploaded", "seeding", "leeching"),
-        request_limit=5,
-        pacing_scheme=OPS_PACING_SCHEME_2025,
-        action_limits={
-            "browse": RateLimitRule(5, 10.0),
-            "collage": RateLimitRule(5, 60.0),
-            "torrentgroup": RateLimitRule(15, 60.0),
-            "user": RateLimitRule(4, 60.0),
-            "usersearch": RateLimitRule(5, 60.0),
-            "wiki": RateLimitRule(5, 60.0),
-        },
-        shared_ajax_actions=("browse", "collage", "torrentgroup", "user", "usersearch", "wiki"),
+        pacing=sagegrass.profiles.OPS,
         token_auth=True,
         group_policy_fields_complete=True,
+        tagged_artist_names=True,
+        default_target="red",
     ),
     "red": TrackerProfile(
         list_types=("seeding", "leeching", "uploaded", "snatched"),
-        request_limit=10,
-        request_window_seconds=10.0,
-        pacing_scheme=RED_PACING_SCHEME_2025,
+        pacing=sagegrass.profiles.RED,
         token_auth=False,
         # RED torrentgroup often omits trumpable_reasons/logChecksum; policy mode
         # may need action=torrent enrichment until RED API parity changes.
         group_policy_fields_complete=False,
+        default_target="ops",
     ),
-}
-
-PACING_SCHEMES: dict[str, PacingScheme] = {
-    OPS_PACING_SCHEME_2025: SharedAjaxPacingScheme(OPS_PACING_SCHEME_2025),
-    RED_PACING_SCHEME_2025: GlobalWindowPacingScheme(RED_PACING_SCHEME_2025),
 }
 
 
@@ -119,9 +55,37 @@ def _normalize_tracker_name(tracker_name: str | None) -> str:
     return (tracker_name or "").strip().lower()
 
 
+# From the config file's ``like`` settings: a tracker's name or section -> the known tracker it behaves as.
+_likes: dict[str, str] = {}
+
+
+def set_likes(likes: dict[str, str]) -> None:
+    """Replace the table of trackers that behave like a known one (config.py calls this on every load)."""
+    _likes.clear()
+    _likes.update({_normalize_tracker_name(name): _normalize_tracker_name(like) for name, like in likes.items()})
+
+
+def is_known_tracker(name: str) -> bool:
+    return _normalize_tracker_name(name) in _TRACKER_PROFILES
+
+
+def known_tracker_names() -> list[str]:
+    return [name.upper() for name in _TRACKER_PROFILES]
+
+
+def behaves_as(tracker_name: str | None) -> str:
+    """The tracker whose rules apply, lowercase: "ops" for one set to be ``like = "OPS"``, else its own name."""
+    name = _normalize_tracker_name(tracker_name)
+    return _likes.get(name, name)
+
+
+def is_tracker_called(wanted: str, *names: str) -> bool:
+    """Whether what the user typed is one of a tracker's names (its config key and its name)."""
+    return _normalize_tracker_name(wanted) in {_normalize_tracker_name(name) for name in names}
+
+
 def resolve_tracker_profile(tracker_name: str | None) -> TrackerProfile:
-    normalized = _normalize_tracker_name(tracker_name)
-    profile = _TRACKER_PROFILES.get(normalized)
+    profile = _TRACKER_PROFILES.get(behaves_as(tracker_name))
     if profile is not None:
         return profile
     supported = ", ".join(name.upper() for name in sorted(_TRACKER_PROFILES))
@@ -136,46 +100,30 @@ def tracker_needs_policy_enrichment(tracker_name: str | None) -> bool:
     Unknown trackers default to False so callers don't crash in tests with synthetic
     tracker names (for example OPS2).
     """
-    profile = _TRACKER_PROFILES.get(_normalize_tracker_name(tracker_name))
+    profile = _TRACKER_PROFILES.get(behaves_as(tracker_name))
     return profile is not None and not profile.group_policy_fields_complete
 
 
-def resolve_action_rate_limit(
-    tracker_name: str | None,
-    action: str | None,
-) -> RateLimitRule | None:
-    """Return a source-derived action rule, falling back to tracker default."""
-    profile = resolve_tracker_profile(tracker_name)
-    normalized_action = (action or "").strip().lower()
-    if profile.action_limits and normalized_action in profile.action_limits:
-        return profile.action_limits[normalized_action]
-    if profile.request_limit is None:
+def has_tagged_artist_names(tracker_name: str | None) -> bool:
+    """True when this tracker's artist names can end in a tag such as "(4)" (unknown trackers: False)."""
+    profile = _TRACKER_PROFILES.get(behaves_as(tracker_name))
+    return profile is not None and profile.tagged_artist_names
+
+
+def default_target_of(tracker_name: str | None) -> str | None:
+    """The tracker this one is compared with unless another is named, or None."""
+    if _normalize_tracker_name(tracker_name) in _likes:
         return None
-    return RateLimitRule(profile.request_limit, profile.request_window_seconds)
+    profile = _TRACKER_PROFILES.get(behaves_as(tracker_name))
+    return None if profile is None else profile.default_target
 
 
-def resolve_bucket_name(tracker_name: str | None, action: str | None) -> str:
-    """Return the limiter bucket name for a tracker action."""
-    profile = resolve_tracker_profile(tracker_name)
-    normalized_action = (action or "").strip().lower()
-    if normalized_action and normalized_action in profile.shared_ajax_actions:
-        return "ajax"
-    return "default"
+def charges_by_cost(tracker_name: str | None) -> bool:
+    """True when this tracker charges calls by cost. Unknown trackers (synthetic names in tests): False."""
+    profile = _TRACKER_PROFILES.get(behaves_as(tracker_name))
+    return profile is not None and profile.charged
 
 
-def resolve_pacing_limits(tracker_name: str | None, action: str | None) -> tuple[str, tuple[PacingLimit, ...]]:
-    profile = resolve_tracker_profile(tracker_name)
-    scheme = PACING_SCHEMES.get(profile.pacing_scheme)
-    if scheme is None:
-        raise ValueError(f"Unsupported pacing scheme '{profile.pacing_scheme}' for tracker '{tracker_name}'.")
-    return scheme.scheme_id, scheme.limits_for(profile, action)
-
-
-def resolve_estimated_seconds_per_request(tracker_name: str | None, action: str | None) -> float | None:
-    """Steady-state per-request interval this tracker's own pacing scheme
-    implies, for display estimates -- see PacingScheme.estimate_seconds_per_request."""
-    profile = resolve_tracker_profile(tracker_name)
-    scheme = PACING_SCHEMES.get(profile.pacing_scheme)
-    if scheme is None:
-        raise ValueError(f"Unsupported pacing scheme '{profile.pacing_scheme}' for tracker '{tracker_name}'.")
-    return scheme.estimate_seconds_per_request(profile, action)
+def resolve_estimated_seconds_per_request(tracker_name: str | None) -> float:
+    """Steady seconds per call for one session alone, for display estimates only."""
+    return resolve_tracker_profile(tracker_name).pacing.min_interval

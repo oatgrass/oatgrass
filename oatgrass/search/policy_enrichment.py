@@ -2,44 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
-
+from oatgrass.search.candidate_policy import is_flac
 from oatgrass.search.gazelle_client import GazelleServiceAdapter
+from oatgrass.search.parsers import as_bool, trumpable_reasons
+from oatgrass.search.resilience import torrent_and_group
 from oatgrass.search.upload_candidates import UploadCandidate
-
-
-def _is_flac(candidate: UploadCandidate) -> bool:
-    return "flac" in (candidate.source_torrent.format or "").lower()
 
 
 def _needs_red_policy_enrichment(candidate: UploadCandidate) -> bool:
     source = candidate.source_torrent
-    if not _is_flac(candidate):
+    if not is_flac(candidate):
         return False
     if source.trumpable is None:
         return True
     return source.trumpable is True and not source.trumpable_reasons
-
-
-def _as_bool(value: Any) -> bool | None:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"true", "yes", "1"}:
-            return True
-        if lowered in {"false", "no", "0"}:
-            return False
-    return None
-
-
-def _parse_reason_list(*values: Any) -> list[str]:
-    for value in values:
-        if isinstance(value, list):
-            return [str(item) for item in value if isinstance(item, (str, int, float, bool))]
-    return []
 
 
 async def enrich_red_policy_fields(
@@ -65,19 +41,17 @@ async def enrich_red_policy_fields(
             if torrent_payload_cache is not None and torrent_id in torrent_payload_cache
             else await source_client.get_torrent(torrent_id)
         )
+        try:
+            torrent, _group = torrent_and_group(payload, "Source torrent", torrent_id)
+        except ValueError:  # no details, or another torrent's: the quality stays unconfirmed
+            continue
         if torrent_payload_cache is not None:
             torrent_payload_cache[torrent_id] = payload
-        response = payload.get("response") if isinstance(payload, dict) else {}
-        if not isinstance(response, dict):
-            continue
-        torrent = response.get("torrent")
-        if not isinstance(torrent, dict):
-            continue
 
-        reasons = _parse_reason_list(torrent.get("trumpable_reasons"), torrent.get("trumpableReasons"))
+        reasons = trumpable_reasons(torrent)
         description = torrent.get("description") if isinstance(torrent.get("description"), str) else None
-        log_checksum = _as_bool(torrent.get("logChecksum"))
-        trumpable = _as_bool(torrent.get("trumpable"))
+        log_checksum = as_bool(torrent.get("logChecksum"))
+        trumpable = as_bool(torrent.get("trumpable"))
 
         for candidate in bucket:
             source = candidate.source_torrent

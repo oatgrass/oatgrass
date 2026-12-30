@@ -1,0 +1,120 @@
+{
+  "protocol": "1.0",
+  "about": "The closest entry decides: the tool's own name for the site, then the service, then all.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "resume",
+      "expect": false
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "resume",
+      "name": "red",
+      "expect": false
+    },
+    {
+      "at": 102,
+      "client": "a",
+      "do": "pause",
+      "expect": true
+    },
+    {
+      "at": 103,
+      "client": "a",
+      "do": "pause",
+      "expect": false
+    },
+    {
+      "at": 104,
+      "client": "b",
+      "do": "is_paused",
+      "service": "never-used",
+      "expect": true
+    },
+    {
+      "at": 105,
+      "client": "a",
+      "do": "resume",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 106,
+      "client": "b",
+      "do": "is_paused",
+      "service": "red",
+      "expect": false
+    },
+    {
+      "at": 107,
+      "client": "b",
+      "do": "is_paused",
+      "service": "ops",
+      "expect": true
+    },
+    {
+      "at": 108,
+      "client": "a",
+      "do": "resume",
+      "expect": true
+    },
+    {
+      "at": 109,
+      "client": "a",
+      "do": "pause",
+      "name": "ops",
+      "expect": true
+    },
+    {
+      "at": 110,
+      "client": "b",
+      "do": "is_paused",
+      "service": "ops",
+      "label": "test",
+      "expect": true
+    },
+    {
+      "at": 111,
+      "client": "a",
+      "do": "resume",
+      "name": "test",
+      "expect": true,
+      "service": "ops"
+    },
+    {
+      "at": 112,
+      "client": "b",
+      "do": "is_paused",
+      "service": "ops",
+      "label": "test",
+      "expect": false
+    },
+    {
+      "at": 113,
+      "client": "b",
+      "do": "is_paused",
+      "service": "ops",
+      "expect": true
+    },
+    {
+      "at": 9000,
+      "client": "b",
+      "do": "is_paused",
+      "service": "ops",
+      "expect": true
+    },
+    {
+      "at": 9001,
+      "client": "a",
+      "do": "resume",
+      "name": "ops",
+      "expect": true
+    }
+  ],
+  "rows": {
+    "pauses": []
+  }
+}

@@ -1,0 +1,303 @@
+{
+  "protocol": "1.0",
+  "about": "A script asks for the first time while the service is paused. It gets its place in line at once, and goes before one that asked later.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "c",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "c",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100.5,
+      "client": "c",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "refused",
+      "retry_after": 9.5
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-z",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal",
+        "wait_seconds": 10.0
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-b",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal",
+        "wait_seconds": 9.0
+      }
+    },
+    {
+      "at": 109,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-b",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 109,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-z",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "refusal"
+      }
+    },
+    {
+      "at": 111,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-b",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 111,
+      "client": "a",
+      "do": "next",
+      "attempt": "z",
+      "list_attempt": "list-z",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 113,
+      "client": "b",
+      "do": "next",
+      "attempt": "b",
+      "list_attempt": "list-b",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 114,
+      "client": "c",
+      "do": "pause",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 115,
+      "client": "a",
+      "do": "next",
+      "attempt": "y",
+      "list_attempt": "list-y",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "manual"
+      }
+    },
+    {
+      "at": 116,
+      "client": "b",
+      "do": "next",
+      "attempt": "a2",
+      "list_attempt": "list-a2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "manual"
+      }
+    },
+    {
+      "at": 130,
+      "client": "c",
+      "do": "resume",
+      "name": "red",
+      "expect": true
+    },
+    {
+      "at": 130,
+      "client": "a",
+      "do": "next",
+      "attempt": "y",
+      "list_attempt": "list-y",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 130.1,
+      "client": "b",
+      "do": "next",
+      "attempt": "a2",
+      "list_attempt": "list-a2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 130.2,
+      "client": "a",
+      "do": "next",
+      "attempt": "y3",
+      "list_attempt": "list-y3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 132,
+      "client": "b",
+      "do": "next",
+      "attempt": "a2",
+      "list_attempt": "list-a2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "host": "red.example",
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "protocol": "1.0",
+  "about": "As in budget-topped-up, but another session has already moved the window on when the reply comes. Still, the call wasn't allowed for this window, so what was added isn't learned as the capacity.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 160.3,
+      "client": "a",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 161.5,
+      "client": "b",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10000,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 161.5,
+      "client": "b",
+      "do": "report",
+      "attempt": "3",
+      "outcome": "accepted",
+      "info": {
+        "balance": 90000,
+        "ttl": 59,
+        "total": 2
+      }
+    },
+    {
+      "at": 161.7,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 100000,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 224,
+      "client": "b",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 30000
+      }
+    },
+    {
+      "at": 224,
+      "client": "b",
+      "do": "report",
+      "attempt": "4",
+      "outcome": "accepted"
+    },
+    {
+      "at": 225,
+      "client": "b",
+      "do": "ask",
+      "attempt": "5",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": true,
+        "balance": 0
+      }
+    },
+    {
+      "at": 225,
+      "client": "b",
+      "do": "report",
+      "attempt": "5",
+      "outcome": "accepted"
+    },
+    {
+      "at": 226,
+      "client": "b",
+      "do": "ask",
+      "attempt": "6",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 30000,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "capacity": 60000,
+        "capacity_exact": 1
+      }
+    ]
+  }
+}

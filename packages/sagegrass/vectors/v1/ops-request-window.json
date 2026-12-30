@@ -1,0 +1,15 @@
+{
+  "protocol": "1.0",
+  "about": "Five calls fit the OPS budget. A sixth would fit too, but the first may have arrived half a second late. Even though all the sends are at least 2.05 seconds apart, the sixth must wait until ten seconds after that first report.",
+  "steps": [
+    {"at": 100, "client": "a", "do": "limits", "scope": {"service": "ops", "domain": "ops.example"}, "limits": {"spacing": 2.05, "requests": 5, "seconds": 10, "charged": true}},
+    {"at": 100, "client": "a", "do": "ask", "attempt": "1", "scope": {"service": "ops", "domain": "ops.example"}, "action": "endpoint", "cost": 1000, "expect": {"go": true}},
+    {"at": 100.5, "client": "a", "do": "report", "attempt": "1", "outcome": "accepted", "info": {"balance": 59000, "ttl": 60, "total": 1}},
+    {"at": 102.1, "client": "a", "do": "ask", "attempt": "2", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true}},
+    {"at": 104.2, "client": "a", "do": "ask", "attempt": "3", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true}},
+    {"at": 106.3, "client": "a", "do": "ask", "attempt": "4", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true}},
+    {"at": 108.4, "client": "a", "do": "ask", "attempt": "5", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true}},
+    {"at": 110.46, "client": "a", "do": "ask", "attempt": "6", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": false, "reason": "limit", "wait_seconds": 0.04}},
+    {"at": 110.5, "client": "a", "do": "ask", "attempt": "6", "scope": {"service": "ops", "domain": "ops.example"}, "action": "browse", "cost": 10000, "expect": {"go": true, "balance": 9000}}
+  ]
+}

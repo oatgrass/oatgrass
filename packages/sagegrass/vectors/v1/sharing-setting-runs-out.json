@@ -1,0 +1,144 @@
+{
+  "protocol": "1.0",
+  "about": "A sharing setting ends 60 seconds after the last session that used the service, also when the next session is the one to notice.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "sharing",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "total": 4,
+      "unseen": 3,
+      "expect": [
+        4,
+        3,
+        false
+      ]
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "leave"
+    },
+    {
+      "at": 150,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 150,
+      "client": "b",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 150.2,
+      "client": "b",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted"
+    },
+    {
+      "at": 151,
+      "client": "b",
+      "do": "ask",
+      "attempt": "2",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 7.0
+      }
+    },
+    {
+      "at": 151,
+      "client": "b",
+      "do": "leave"
+    },
+    {
+      "at": 212,
+      "client": "c",
+      "do": "limits",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "limits": {
+        "spacing": 2.0,
+        "requests": 10,
+        "seconds": 10.0
+      }
+    },
+    {
+      "at": 212,
+      "client": "c",
+      "do": "ask",
+      "attempt": "3",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 213,
+      "client": "c",
+      "do": "ask",
+      "attempt": "4",
+      "scope": {
+        "service": "red",
+        "domain": "red.example"
+      },
+      "action": "browse",
+      "expect": {
+        "go": false,
+        "reason": "limit",
+        "wait_seconds": 1.0
+      }
+    }
+  ],
+  "rows": {
+    "sharing": []
+  }
+}

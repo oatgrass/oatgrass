@@ -1,0 +1,47 @@
+{
+  "protocol": "1.0",
+  "about": "No length is known. A call without figures was reported 61 s before the next call was sent, so its reply may have begun the window. The next reply has `total` 1 and a `ttl` of 2 s. That is only what is left of the window, and not its length, so no length is stored.",
+  "start": {
+    "sql": [
+      "INSERT INTO sessions (id, tool, library, library_version, protocol, started, seen) VALUES ('a', 'test', 'sagegrass', '0.1.0', '1.0', 99, 161)",
+      "INSERT INTO attempts (id, session, service, domain, action, arrived, asked, cost, burst, sent, counts_until, reported, outcome) VALUES ('1', 'a', 'ops', 'ops.example', 'top10', 99, 99, 30000, 0, 99, 162, 100, 'no_figures')",
+      "INSERT INTO attempts (id, session, service, domain, action, arrived, asked, cost, burst, sent, counts_until, reported, outcome) VALUES ('2', 'a', 'ops', 'ops.example', 'browse', 161, 161, 10000, 0, 161, 223, NULL, NULL)"
+    ]
+  },
+  "steps": [
+    {
+      "at": 161,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 2.05,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 161.2,
+      "client": "a",
+      "do": "report",
+      "attempt": "2",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50000,
+        "ttl": 2,
+        "total": 1
+      }
+    }
+  ],
+  "rows": {
+    "budgets": [
+      {
+        "window_length": null
+      }
+    ]
+  }
+}

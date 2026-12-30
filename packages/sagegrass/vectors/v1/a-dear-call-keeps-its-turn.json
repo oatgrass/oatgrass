@@ -1,0 +1,197 @@
+{
+  "protocol": "1.0",
+  "about": "Calls that overtake an older call of their own session don't put off its turn: session a sent a cheap call last, and its dear call still goes before b's.",
+  "steps": [
+    {
+      "at": 100,
+      "client": "a",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "b",
+      "do": "limits",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "limits": {
+        "spacing": 1.0,
+        "requests": 5,
+        "seconds": 10.0,
+        "charged": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "ask",
+      "attempt": "1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 50,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 100,
+      "client": "a",
+      "do": "report",
+      "attempt": "1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 50,
+        "ttl": 60,
+        "total": 1
+      }
+    },
+    {
+      "at": 101,
+      "client": "a",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 90,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b1",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 102,
+      "client": "b",
+      "do": "report",
+      "attempt": "b1",
+      "outcome": "accepted",
+      "info": {
+        "balance": 40,
+        "ttl": 58,
+        "total": 2
+      }
+    },
+    {
+      "at": 103,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 45,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "ask",
+      "attempt": "cheap",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 10,
+      "expect": {
+        "go": true
+      }
+    },
+    {
+      "at": 110,
+      "client": "a",
+      "do": "report",
+      "attempt": "cheap",
+      "outcome": "accepted",
+      "info": {
+        "balance": 30,
+        "ttl": 50,
+        "total": 3
+      }
+    },
+    {
+      "at": 158,
+      "client": "a",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 90,
+      "expect": {
+        "go": false,
+        "reason": "budget"
+      }
+    },
+    {
+      "at": 161,
+      "client": "b",
+      "do": "ask",
+      "attempt": "b2",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 45,
+      "expect": {
+        "go": false,
+        "reason": "limit"
+      }
+    },
+    {
+      "at": 161,
+      "client": "a",
+      "do": "ask",
+      "attempt": "dear",
+      "scope": {
+        "service": "ops",
+        "domain": "ops.example"
+      },
+      "action": "browse",
+      "cost": 90,
+      "expect": {
+        "go": true,
+        "balance": 10
+      }
+    }
+  ]
+}
